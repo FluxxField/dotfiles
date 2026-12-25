@@ -12,6 +12,7 @@ git config --global core.autocrlf input
 # Optional: win32yank for Neovim system clipboard
 if ! command -v win32yank.exe >/dev/null; then
   WDIR="/mnt/c/Windows/System32"
+  mkdir -p "$HOME/.local/bin"
 
   if [[ -x "$WDIR/win32yank.exe" ]]; then
     ln -sf "$WDIR/win32yank.exe" "$HOME/.local/bin/win32yank.exe"

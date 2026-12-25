@@ -27,5 +27,31 @@ ghostscript
 texlive-latex-base
 gdu
 luarocks
-lau5.4
+lua5.4
 imagemagick
+duf
+jq
+ffmpegthumbnailer
+7zip
+chafa
+python3
+sd
+tealdeer
+gh
+
+# the shell, the same one as on CachyOS
+fish
+
+# building things
+cmake
+pkg-config
+libssl-dev
+libvips-dev
+python3-venv
+
+# connections and signing
+openssh-server
+pinentry-curses
+syncthing
+xclip
+tree

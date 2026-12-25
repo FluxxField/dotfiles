@@ -33,8 +33,9 @@ download_extract_linux() {
   need tar
   ensure_dirs
 
-  local TMP=""
+  local TMP="" _TMP=""
   TMP="$(mktemp -d)"
+  _TMP="$TMP"
   trap '[[ -n "${TMP:-}" ]] && rm -rf -- "$_TMP"' RETURN
 
   echo "[nvim] Downloading: $url"

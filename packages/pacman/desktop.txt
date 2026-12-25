@@ -1,0 +1,33 @@
+# Hyprland desktop with Noctalia. CachyOS installs most of it already.
+hyprland
+cachyos-hypr-noctalia
+cachyos-fish-config
+noctalia
+uwsm
+xdg-desktop-portal-hyprland
+brightnessctl
+gnome-keyring
+libnotify
+pavucontrol
+power-profiles-daemon
+qt6ct
+satty
+hyprpicker
+wtype
+ydotool
+xorg-xhost
+
+# apps
+dolphin
+ark
+ffmpeg
+firefox
+flatpak
+gnome-calculator
+meld
+signal-desktop
+
+# fonts for every script and emoji (the Nerd Fonts come from fonts/manifest.json)
+noto-fonts
+noto-fonts-cjk
+noto-fonts-emoji

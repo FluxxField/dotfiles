@@ -1,0 +1,12 @@
+# Backups and leftovers
+*.bak
+*.bak-*
+.migration_backups/
+zellij-altkeys/target/
+
+# Layouts with work projects in them stay on the machine
+stow/zellij/.config/zellij/layouts/rrp-*.kdl
+stow/zellij/.config/zellij/layouts/app.kdl
+
+# Design notes, they name work projects
+docs/

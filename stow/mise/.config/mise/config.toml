@@ -1,15 +1,9 @@
+# Languages and npm tools, the same on every machine: go and node have a fixed version. Command-line tools: stow/mise-tools (Ubuntu) or pacman.
 [tools]
-cargo-binstall = "latest"
-"cargo:bottom" = "latest"
-"cargo:eza" = "latest"
-"cargo:just" = "latest"
-"cargo:ripgrep_all" = "latest"
-"cargo:zellij" = "latest"
-go = "latest"
-node = "lts"
+go = "1.26.6"
+node = "22"
 "npm:@mermaid-js/mermaid-cli" = "latest"
 "npm:npm" = "latest"
-"npm:tree-sitter-cli" = "latest"
 "npm:typescript" = "latest"
 "npm:vercel" = "latest"
 rust = "latest"

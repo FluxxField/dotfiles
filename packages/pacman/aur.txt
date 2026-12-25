@@ -1,0 +1,5 @@
+# Only with: ./bootstrap.sh --aur
+# These come from users, not from CachyOS. paru shows each build file before it runs it.
+aseprite
+jagex-launcher
+unityhub

@@ -1,0 +1,18 @@
+# Containers, network and work tools.
+aws-cli-v2
+docker
+docker-buildx
+docker-compose
+golangci-lint
+postgresql-libs
+syncthing
+tailscale
+ufw
+
+# building things
+cmake
+dotnet-sdk
+libvips
+mono
+qemu-img
+tree

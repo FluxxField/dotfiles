@@ -1,13 +1,9 @@
 #!/usr/bin/env bash
+# Install mise. Our own .zshrc and config.fish turn it on, so this does not edit them.
 set -euo pipefail
-
-# Install mise (universal runtime manager) the official way.
-# This adds 'eval "$(mise activate zsh)"' to your ~/.zshrc automatically.
+export PATH="$HOME/.local/bin:$PATH"
 if command -v mise >/dev/null; then
-  echo "mise already installed"
+  echo "mise is already installed"
   exit 0
 fi
-
-# Official installer (zsh-focused; safe to rerun)
-# Ref: https://mise.jdx.dev/installing-mise.html
-curl -fsSL https://mise.run/zsh | sh
+curl -fsSL https://mise.run | sh

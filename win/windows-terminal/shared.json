@@ -1,0 +1,85 @@
+{
+  "copyFormatting": "none",
+  "copyOnSelect": true,
+  "theme": "activeCloseOnly",
+  "themes": [
+    {
+      "name": "activeCloseOnly",
+      "tab": {
+        "background": "terminalBackground",
+        "iconStyle": "default",
+        "showCloseButton": "activeOnly",
+        "unfocusedBackground": null
+      },
+      "tabRow": {
+        "background": "terminalBackground",
+        "unfocusedBackground": "terminalBackground"
+      },
+      "window": {
+        "applicationTheme": "system",
+        "experimental.rainbowFrame": false,
+        "frame": null,
+        "unfocusedFrame": null,
+        "useMica": false
+      }
+    }
+  ],
+  "actions": [
+    {
+      "command": {
+        "action": "copy",
+        "singleLine": false
+      },
+      "id": "User.copy"
+    },
+    {
+      "command": "find",
+      "id": "User.find"
+    },
+    {
+      "command": "paste",
+      "id": "User.paste"
+    }
+  ],
+  "keybindings": [
+    {
+      "id": "User.copy",
+      "keys": "ctrl+c"
+    },
+    {
+      "id": "Terminal.PasteFromClipboard",
+      "keys": "ctrl+shift+v"
+    },
+    {
+      "id": "User.paste",
+      "keys": "ctrl+v"
+    },
+    {
+      "id": "User.find",
+      "keys": "ctrl+shift+f"
+    },
+    {
+      "id": "Terminal.DuplicatePaneAuto",
+      "keys": "alt+shift+d"
+    },
+    {
+      "id": "Terminal.CopyToClipboard",
+      "keys": "ctrl+shift+c"
+    }
+  ],
+  "profiles": {
+    "defaults": {
+      "colorScheme": "Neovim",
+      "font": {
+        "face": "VictorMono Nerd Font",
+        "size": 10,
+        "weight": "normal"
+      },
+      "opacity": 100,
+      "unfocusedAppearance": {
+        "opacity": 100
+      },
+      "useAcrylic": false
+    }
+  }
+}

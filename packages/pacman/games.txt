@@ -1,0 +1,5 @@
+# Only with: ./bootstrap.sh --games
+cachyos-gaming-meta
+cachyos-gaming-applications
+lsfg-vk
+mangohud

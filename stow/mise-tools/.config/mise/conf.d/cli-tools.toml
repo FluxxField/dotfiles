@@ -1,0 +1,16 @@
+# Command-line tools for Ubuntu and WSL, where apt has old versions or none.
+# Not linked on CachyOS: there they come from pacman (packages/pacman/terminal.txt).
+[tools]
+cargo-binstall = "latest"
+"cargo:atuin" = "latest"
+"cargo:bacon" = "latest"
+"cargo:bottom" = "latest"
+"cargo:du-dust" = "latest"
+"cargo:eza" = "latest"
+"cargo:git-delta" = "latest"
+"cargo:hyperfine" = "latest"
+"cargo:just" = "latest"
+"cargo:ripgrep_all" = "latest"
+"cargo:yazi-cli" = "latest"
+"cargo:yazi-fm" = "latest"
+"npm:tree-sitter-cli" = "latest"

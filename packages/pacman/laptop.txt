@@ -1,0 +1,3 @@
+# Added on machines with a battery.
+nvidia-prime
+sof-firmware

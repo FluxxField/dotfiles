@@ -6,7 +6,7 @@
 # - Local repo fonts directory
 #
 # Usage:
-#   scripts/install-fonts-linux.sh
+#   scripts/install-fonts.sh
 set -euo pipefail
 
 MANIFEST="$(cd "$(dirname "$0")/.." && pwd)/fonts/manifest.json"
@@ -63,6 +63,10 @@ trap 'rm -rf "$TMP"' EXIT
 
 # 1) Nerd Fonts families
 for name in "${FONTS[@]}"; do
+  if compgen -G "$FONT_DIR/$name/*.[ot]tf" >/dev/null; then
+    echo "$name is already there"
+    continue
+  fi
   url="https://github.com/ryanoasis/nerd-fonts/releases/latest/download/${name}.zip"
   echo "Downloading $name Nerd Font..."
   curl -fsSL "$url" -o "$TMP/$name.zip"

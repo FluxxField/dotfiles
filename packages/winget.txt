@@ -1,0 +1,11 @@
+# Programs for Windows itself. The command-line tools live in WSL.
+Microsoft.WindowsTerminal
+Microsoft.PowerToys
+Git.Git
+7zip.7zip
+Docker.DockerDesktop
+Google.Chrome
+SlackTechnologies.Slack
+Zoom.Zoom
+OpenWhisperSystems.Signal
+workman-layout.workman

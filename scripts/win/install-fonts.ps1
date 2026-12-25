@@ -1,119 +1,83 @@
+# Install the Nerd Fonts from fonts/manifest.json for this Windows user (no admin needed).
+# Copying a font file is not enough: Windows only sees it once it is in the registry.
 [CmdletBinding()]
 param(
-  [switch]$NoDownload  # only install from local_dir if set
+  [switch]$DryRun,
+  [string]$LocalAppData = $env:LOCALAPPDATA, # this and the next one: other places, for testing
+  [string]$key = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Fonts'
 )
 
 $ErrorActionPreference = 'Stop'
-# Ensure modern TLS in Windows PowerShell
-if ($PSVersionTable.PSVersion.Major -lt 6) {
-  try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
+$ProgressPreference = 'SilentlyContinue' # the progress bar makes downloads very slow
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$manifest = Get-Content (Join-Path $root 'fonts\manifest.json') -Raw | ConvertFrom-Json
+$fonts = Join-Path $LocalAppData 'Microsoft\Windows\Fonts'
+if (-not $DryRun) {
+  New-Item -ItemType Directory -Force -Path $fonts | Out-Null
+  if (-not (Test-Path $key)) { New-Item -Path $key -Force | Out-Null }
 }
 
-function Get-RepoRoot {
-  Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+Add-Type -Namespace Dotfiles -Name Fonts -MemberDefinition @'
+[DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
+public static extern int AddFontResourceW(string path);
+[DllImport("user32.dll")]
+public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
+'@
+
+# Windows itself often registers a second copy, called <name>_0.ttf. That counts too.
+function Get-Registered {
+  $all = @{}
+  $item = Get-ItemProperty $key -ErrorAction SilentlyContinue
+  if ($item) { $item.PSObject.Properties | ForEach-Object { $all[("$($_.Value)" -replace '_\d+(?=\.\w+$)').ToLower()] = $true } }
+  $all
 }
 
-function Get-UserFontsDir {
-  # Per-user fonts (no admin required)
-  Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Fonts'
-}
-
-function Ensure-Dir($path) {
-  if (-not (Test-Path $path)) { New-Item -ItemType Directory -Path $path | Out-Null }
-}
-
-function Install-FontsFromDir($srcDir, $userFonts) {
-  $installed = @()
-  Get-ChildItem -Path $srcDir -Recurse -Include *.ttf,*.otf -ErrorAction SilentlyContinue | ForEach-Object {
-    $target = Join-Path $userFonts $_.Name
-    Copy-Item $_.FullName $target -Force
-    $installed += $target
+# Makes Windows see the font files that are in our fonts folder. Returns how many were new.
+function Register-Fonts($files) {
+  $known = Get-Registered
+  $new = 0
+  foreach ($file in $files) {
+    if ($known[$file.FullName.ToLower()]) { continue }
+    $new++
+    if ($DryRun) { continue }
+    New-ItemProperty -Path $key -Name "$($file.BaseName) (TrueType)" -Value $file.FullName -PropertyType String -Force | Out-Null
+    [Dotfiles.Fonts]::AddFontResourceW($file.FullName) | Out-Null
   }
-  $installed
+  $new
 }
 
-function Refresh-FontCache {
-  # Broadcast WM_FONTCHANGE so apps refresh font list
-  Add-Type -Namespace Win32 -Name NativeMethods -MemberDefinition @"
-[System.Runtime.InteropServices.DllImport("user32.dll", SetLastError=true)]
-public static extern int SendMessageTimeout(int hWnd, int Msg, int wParam, int lParam, int fuFlags, int uTimeout, out System.IntPtr lpdwResult);
-"@
-  $HWND_BROADCAST = 0xffff
-  $WM_FONTCHANGE  = 0x001D
-  $SMTO_NORMAL    = 0x0000
-  [System.IntPtr]$res = [System.IntPtr]::Zero
-  [Win32.NativeMethods]::SendMessageTimeout($HWND_BROADCAST, $WM_FONTCHANGE, 0, 0, $SMTO_NORMAL, 1000, [ref]$res) | Out-Null
+function Get-Installed($family) {
+  @(Get-ChildItem -Path $fonts -Filter "$family*NerdFont*" -File -ErrorAction SilentlyContinue |
+      Where-Object { $_.Extension -in '.ttf', '.otf' -and $_.BaseName -notmatch '_\d+$' })
 }
 
-# -------- Load shared manifest --------
-$root = Get-RepoRoot
-$manifestPath = Join-Path $root 'fonts\manifest.json'
-if (-not (Test-Path $manifestPath)) {
-  throw "Manifest not found: $manifestPath"
-}
-$mf = Get-Content $manifestPath -Raw | ConvertFrom-Json
-$families = @($mf.nerd_fonts) | Where-Object { $_ -and $_.Trim() -ne '' }
-$includeSymbols = [bool]$mf.include_symbols
-$extraUrls = @($mf.extra_urls)
-$localDir = if ($mf.local_dir) { Join-Path $root $mf.local_dir } else { $null }
-
-$userFonts = Get-UserFontsDir
-Ensure-Dir $userFonts
-$installedFiles = @()
-
-# 1) Nerd Fonts families from latest release
-if (-not $NoDownload) {
-  $tmp = New-Item -ItemType Directory -Path ([System.IO.Path]::Combine([System.IO.Path]::GetTempPath(),[System.Guid]::NewGuid())) -Force
-  try {
-    foreach ($name in $families) {
-      $zip = Join-Path $tmp.FullName "$name.zip"
-      $url = "https://github.com/ryanoasis/nerd-fonts/releases/latest/download/$name.zip"
-      Write-Host "Downloading $name Nerd Font..."
-      Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip
-      $unzip = Join-Path $tmp.FullName $name
-      Expand-Archive -Path $zip -DestinationPath $unzip -Force
-      $installedFiles += Install-FontsFromDir -srcDir $unzip -userFonts $userFonts
-    }
-    if ($includeSymbols) {
-      $symZip = Join-Path $tmp.FullName "NerdFontsSymbolsOnly.zip"
-      $symUrl = "https://github.com/ryanoasis/nerd-fonts/releases/latest/download/NerdFontsSymbolsOnly.zip"
-      Write-Host "Downloading NerdFontsSymbolsOnly.zip..."
-      Invoke-WebRequest -UseBasicParsing -Uri $symUrl -OutFile $symZip
-      $symUnz = Join-Path $tmp.FullName "SymbolsOnly"
-      Expand-Archive -Path $symZip -DestinationPath $symUnz -Force
-      $installedFiles += Install-FontsFromDir -srcDir $symUnz -userFonts $userFonts
-    }
-  } finally {
-    Remove-Item $tmp.FullName -Recurse -Force -ErrorAction SilentlyContinue
+$changed = 0
+$families = @($manifest.nerd_fonts)
+if ($manifest.include_symbols) { $families += 'NerdFontsSymbolsOnly' }
+foreach ($family in $families) {
+  $files = Get-Installed ($family -replace 'NerdFontsSymbolsOnly', 'Symbols')
+  if (-not $files.Count) {
+    if ($DryRun) { Write-Host "would install $family"; continue }
+    Write-Host "Downloading $family"
+    $work = Join-Path $env:TEMP ([Guid]::NewGuid())
+    New-Item -ItemType Directory -Path $work | Out-Null
+    try {
+      Invoke-WebRequest -UseBasicParsing -OutFile "$work\font.zip" `
+        -Uri "https://github.com/ryanoasis/nerd-fonts/releases/latest/download/$family.zip"
+      Expand-Archive "$work\font.zip" "$work\font"
+      Get-ChildItem "$work\font" -Recurse -Include *.ttf, *.otf | Copy-Item -Destination $fonts
+    } finally { Remove-Item $work -Recurse -ErrorAction SilentlyContinue }
+    $files = Get-Installed ($family -replace 'NerdFontsSymbolsOnly', 'Symbols')
   }
+  $new = Register-Fonts $files
+  $changed += $new
+  if ($new) { Write-Host "${family}: $new $(if ($DryRun) { 'files Windows does not know yet' } else { 'files made known to Windows' })" }
+  else { Write-Host "${family}: already there" }
 }
 
-# 2) Extra URLs (ttf/otf/zip)
-foreach ($u in $extraUrls) {
-  if (-not $u) { continue }
-  $tmpFile = Join-Path $env:TEMP ([IO.Path]::GetRandomFileName() + (Split-Path $u -Leaf))
-  Write-Host "Downloading font: $u"
-  Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile $tmpFile
-  $ext = [IO.Path]::GetExtension($tmpFile)
-  if ($ext -match '\.zip') {
-    $unz = Join-Path $env:TEMP ([IO.Path]::GetRandomFileName())
-    Expand-Archive -Path $tmpFile -DestinationPath $unz -Force
-    $installedFiles += Install-FontsFromDir -srcDir $unz -userFonts $userFonts
-    Remove-Item $unz -Recurse -Force -ErrorAction SilentlyContinue
-  } else {
-    Copy-Item $tmpFile (Join-Path $userFonts (Split-Path $tmpFile -Leaf)) -Force
-    $installedFiles += (Join-Path $userFonts (Split-Path $tmpFile -Leaf))
-  }
-  Remove-Item $tmpFile -Force -ErrorAction SilentlyContinue
+if ($changed -and -not $DryRun) {
+  $result = [IntPtr]::Zero
+  [Dotfiles.Fonts]::SendMessageTimeout([IntPtr]0xffff, 0x1D, [IntPtr]::Zero, [IntPtr]::Zero, 2, 1000, [ref]$result) | Out-Null
 }
-
-# 3) Local repo fonts
-if ($localDir -and (Test-Path $localDir)) {
-  $installedFiles += Install-FontsFromDir -srcDir $localDir -userFonts $userFonts
-}
-
-Refresh-FontCache
-Write-Host ""
-Write-Host "Installed/updated fonts (${installedFiles.Count} files) into:"
-Write-Host "  $userFonts"
-Write-Host "Done."

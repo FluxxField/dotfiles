@@ -4,7 +4,7 @@ SHELL := /usr/bin/env bash
 HOST := $(shell hostname)
 
 help:
-	@echo "Targets: bootstrap | link | unlink | restow | adopt | adopt-dry | adopt-merge | ensure-locale | mise-install | mise-install-globals | ohmyzsh-install | nvim-subtree-pull | nvim-subtree-push | nvim-stable | nvim-nightly | nvim-switch-stable | nvim-switch-nightly | fonts-linux | fonts-windows | startup | doctor"
+	@echo "Targets: bootstrap | update | windows | link | unlink | restow | adopt | adopt-dry | adopt-merge | ensure-locale | mise-install | mise-install-globals | ohmyzsh-install | nvim-subtree-pull | nvim-subtree-push | nvim-stable | nvim-nightly | nvim-switch-stable | nvim-switch-nightly | fonts-linux | fonts-windows | startup | doctor"
 
 bootstrap:
 	bash bootstrap.sh
@@ -16,10 +16,9 @@ link:
 	bash stow-all.sh
 
 unlink:
-	find stow -maxdepth 1 -mindepth 1 -type d -printf "%f\n" | xargs -I{} stow -d stow -t $$HOME -D {}
+	find stow -maxdepth 1 -mindepth 1 -type d ! -name hosts -printf "%f\n" | xargs -I{} stow -d stow -t $$HOME -D {}
 
-restow:
-	unlink link
+restow: unlink link
 
 adopt:
 		bash scripts/adopt-existing.sh
@@ -64,10 +63,13 @@ fonts-linux:
 	bash scripts/install-fonts.sh
 
 fonts-windows:
-	pwsh -NoProfile -ExecutionPolicy Bypass -File "$$HOME/.dotfiles/scripts/win/install-fonts.ps1"
+	/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$$(wslpath -w scripts/win/install-fonts.ps1)"
+
+windows:
+	/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$$(wslpath -w scripts/win/setup.ps1)"
+
+update:
+	bash install.sh
 
 doctor:
-	@command -v stow >/dev/null || echo "stow missing"
-	@command -v zsh >/dev/null || echo "zsh missing"
-	@command -v nvim >/dev/null || echo "neovim missing"
-	@command -v mise >/dev/null || echo "mise missing"
+	@bash scripts/doctor.sh

@@ -1,0 +1,3 @@
+# Added on ASUS laptops (ProArt P16): fans, keyboard light, speakers.
+asusctl
+linux-firmware-cirrus

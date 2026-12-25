@@ -1,0 +1,67 @@
+# Terminal, editor and command-line tools. Always installed on CachyOS / Arch.
+base-devel
+git
+github-cli
+openssh
+gnupg
+pinentry
+rsync
+curl
+wget
+unzip
+7zip
+unrar
+less
+man-db
+python
+fontconfig
+stow
+
+# shells and terminal
+fish
+zsh
+kitty
+zellij
+fastfetch
+wl-clipboard
+
+# editor (language servers and formatters come from Mason, inside Neovim)
+neovim
+tree-sitter-cli
+luarocks
+
+# git
+lazygit
+git-delta
+
+# the Rust tools
+atuin
+bacon
+bat
+bottom
+dust
+eza
+fd
+hyperfine
+just
+ripgrep
+ripgrep-all
+sd
+tealdeer
+yazi
+zoxide
+
+# other small tools, and what yazi uses for previews
+btop
+chafa
+duf
+ffmpegthumbnailer
+fzf
+imagemagick
+jq
+pandoc-cli
+poppler
+resvg
+
+# versions of go, node and rust (stow/mise)
+mise
