@@ -337,7 +337,9 @@ local function run(lang, part, parts)
       print("        " .. table.concat(problems, "\n        ") .. "\n" .. after:gsub("\n", "\n        | ") .. "\n        said: " .. vim.inspect(lua "return SAID") .. "\n        messages: " .. lua "return vim.fn.execute 'messages'")
     end
   end
-  vim.fn.jobstop(nvim)
+  -- Without autocmds, or AstroNvim saves this as your last session and SmartMotion adds it to its history.
+  vim.rpcnotify(nvim, "nvim_command", "noautocmd qa!")
+  if vim.fn.jobwait({ nvim }, 5000)[1] == -1 then vim.fn.jobstop(nvim) end
   vim.fn.delete(dir, "rf")
   return failed
 end
