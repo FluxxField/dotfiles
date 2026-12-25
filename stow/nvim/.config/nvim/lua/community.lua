@@ -24,9 +24,18 @@ return {
   { import = "astrocommunity.lsp.ts-error-translator-nvim" },
   { import = "astrocommunity.lsp.lspsaga-nvim" },
 
-  -- Diagnostics
-  { import = "astrocommunity.diagnostics.lsp_lines-nvim" },
+  -- Tests (see lua/plugins/neotest.lua)
+  { import = "astrocommunity.test.neotest" },
 
-  -- Motion
-  { import = "astrocommunity.motion.nvim-surround" },
+  -- Keep the function you are in visible at the top (see lua/plugins/context.lua)
+  { import = "astrocommunity.editing-support.nvim-treesitter-context" },
+
+  -- See everything a branch changed (see lua/plugins/review.lua)
+  { import = "astrocommunity.git.codediff-nvim" },
+
+  -- Files (see lua/plugins/oil.lua)
+  { import = "astrocommunity.file-explorer.oil-nvim" },
+
+  -- Formatting (see lua/plugins/conform.lua)
+  { import = "astrocommunity.editing-support.conform-nvim" },
 }

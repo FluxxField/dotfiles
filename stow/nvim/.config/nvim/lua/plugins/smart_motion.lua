@@ -1,8 +1,11 @@
+-- The copy I work on when it is there, otherwise the one on GitHub.
+local own = vim.fn.expand "~/github/smart-motion.nvim"
+
 ---@type LazySpec
 return {
   "FluxxField/smart-motion.nvim",
   event = { "VeryLazy" },
-  dir = "~/github/smart-motion.nvim",
+  dir = vim.uv.fs_stat(own) and own or nil,
   ---@module 'smart-motion.nvim'
   ---@type SmartMotionConfig
   opts = {
@@ -16,6 +19,9 @@ return {
       yank = true,
       change = true,
       misc = true,
+      objects = true, -- ii id iu ik iv ig (a for around)
+      subwords = true, -- ]w [w iS aS
+      surround = true, -- ds cs ys yss gza gzp, S in visual mode, i( a" iq it
     },
   },
 }

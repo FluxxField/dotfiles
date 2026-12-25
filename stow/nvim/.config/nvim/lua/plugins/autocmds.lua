@@ -1,21 +1,49 @@
+-- Things that happen by themselves.
+--
+-- These belong to AstroCore. The same option of AstroLSP only creates them after a language server starts,
+-- and only for that one file, which is too late for opening a file and not reliable for closing Neovim.
+-- What happens on save is in conform.lua, and the errors under the code are in error_lines.lua.
+
 ---@type LazySpec
 return {
-  "AstroNvim/astrolsp",
-  ---@type AstroLSPOpts
+  "AstroNvim/astrocore",
+  ---@type AstroCoreOpts
   opts = {
     autocmds = {
+      -- AstroNvim puts the cursor back where it was. This centers it.
       center_on_file_open = {
         {
-          event = "BufReadPost",
-          desc = "Center the cursor at the last place it was at when you open a file",
-          callback = function()
-            local mark = vim.api.nvim_buf_get_mark(0, '"')
-            local lcount = vim.api.nvim_buf_line_count(0)
+          event = "BufWinEnter",
+          desc = "Center the cursor the first time a file is shown",
+          callback = function(args)
+            if vim.bo[args.buf].buftype ~= "" or vim.b[args.buf].centered_on_open then return end
+            vim.b[args.buf].centered_on_open = true
+            vim.cmd "normal! zz"
+          end,
+        },
+      },
 
-            if mark[1] > 0 and mark[1] <= lcount then
-              pcall(vim.api.nvim_win_set_cursor, 0, mark)
-              vim.cmd "normal! zz"
-            end
+      even_splits = {
+        {
+          event = "VimResized",
+          desc = "Even out the splits when the terminal pane changes size",
+          callback = function()
+            local tab = vim.api.nvim_get_current_tabpage()
+            vim.cmd "tabdo wincmd ="
+            vim.api.nvim_set_current_tabpage(tab)
+          end,
+        },
+      },
+
+      -- `]s` next mistake, `z=` suggestions, `zg` add the word to your own list.
+      spelling = {
+        {
+          event = "FileType",
+          pattern = { "markdown", "gitcommit", "text" },
+          desc = "Check spelling where you write sentences",
+          callback = function(args)
+            -- Help popups are Markdown too, but they are not files.
+            if vim.bo[args.buf].buftype == "" then vim.opt_local.spell = true end
           end,
         },
       },
@@ -23,102 +51,9 @@ return {
       zellij_on_leave = {
         {
           event = "VimLeave",
-          desc = "Ensure Zellij returns to normal mode on exit",
-          callback = function() os.execute "zellij action switch-mode normal" end,
-        },
-      },
-
-      lsp_hover_lines = {
-        cond = function(client) return client.supports_method "textDocument/publishDiagnostics" end,
-        {
-          event = { "CursorHold", "CursorHoldI" },
-          desc = "Show current line diagnostics with lsp_lines",
+          desc = "Put zellij back in normal mode",
           callback = function()
-            vim.diagnostic.config {
-              virtual_lines = { only_current_line = true },
-              virtual_text = false,
-            }
-          end,
-        },
-        {
-          event = "CursorMoved",
-          desc = "Hide current line lsp_lines diagnostics",
-          callback = function()
-            vim.diagnostic.config {
-              virtual_lines = false,
-              virtual_text = false,
-            }
-          end,
-        },
-      },
-
-      tailwindcss_sort_on_save = {
-        cond = function(_, bufnr)
-          local ft = vim.bo[bufnr].filetype
-          return vim.tbl_contains({ "typescriptreact", "javascriptreact" }, ft)
-        end,
-        {
-          event = "BufWritePre",
-          desc = "Auto-run TailwindSort after saving",
-          callback = function() pcall(vim.cmd, "TailwindSort") end,
-        },
-      },
-
-      react_on_save = {
-        cond = function(client, bufnr)
-          local ft = vim.bo[bufnr].filetype
-
-          return vim.tbl_contains({ "vtsls" }, client.name)
-            and vim.tbl_contains({ "typescript", "typescriptreact", "javascript", "javascriptreact" }, ft)
-        end,
-        {
-          event = "BufWritePre",
-          desc = "Auto-run VTSLS source actions for imports before write",
-          callback = function(args)
-            local bufnr = args.buf
-            local clients = vim.lsp.get_clients { bufnr = bufnr }
-
-            local has_vtsls = false
-
-            for _, client in ipairs(clients) do
-              if client.name == "vtsls" then has_vtsls = true end
-            end
-
-            -- prevent a retrigger
-            vim.api.nvim_clear_autocmds { event = "BufWritePre", buffer = bufnr }
-
-            local pending = 0
-            local errored = false
-
-            local function on_resolve()
-              pending = pending - 1
-              if pending == 0 and not errored then vim.cmd "noautocmd write" end
-            end
-
-            local function on_error(err)
-              errored = true
-              vim.notify("[react_on_save] action failed: " .. tostring(err), vim.log.levels.ERROR)
-            end
-
-            -- VTSLS
-            if has_vtsls then
-              local ok, vtsls = pcall(require, "vtsls")
-
-              if ok and type(bufnr) == "number" then
-                pending = pending + 2
-
-                local success, err = pcall(vtsls.commands.add_missing_imports, bufnr, on_resolve, on_error)
-                if not success then vim.notify("add_missing_imports error: " .. tostring(err), vim.log.levels.ERROR) end
-
-                success, err = pcall(vtsls.commands.remove_unused_imports, bufnr, on_resolve, on_error)
-                if not success then
-                  vim.notify("remove_unused_imports error: " .. tostring(err), vim.log.levels.ERROR)
-                end
-              end
-            end
-
-            -- Block write
-            vim.schedule(function() end)
+            if vim.env.ZELLIJ then vim.fn.system { "zellij", "action", "switch-mode", "normal" } end
           end,
         },
       },

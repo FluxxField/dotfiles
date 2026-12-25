@@ -15,5 +15,9 @@ if not pcall(require, "lazy") then
   vim.cmd.quit()
 end
 
+require("glow").setup()
+require("terminal_look").setup()
+require("zellij_lock").setup()
+require("error_lines").setup()
 require "lazy_setup"
 require "polish"

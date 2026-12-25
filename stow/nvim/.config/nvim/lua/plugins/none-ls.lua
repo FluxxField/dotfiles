@@ -1,38 +1,43 @@
+-- Linters that are not language servers. Formatting is in conform.lua.
+-- Mason tools that none-ls knows (hadolint, markdownlint, selene) are added by themselves.
+
+local stylelint_configs = {
+  ".stylelintrc",
+  ".stylelintrc.json",
+  ".stylelintrc.yaml",
+  ".stylelintrc.yml",
+  ".stylelintrc.js",
+  ".stylelintrc.cjs",
+  ".stylelintrc.mjs",
+  "stylelint.config.js",
+  "stylelint.config.cjs",
+  "stylelint.config.mjs",
+}
+
 ---@type LazySpec
 return {
-  "nvimtools/none-ls.nvim",
-  event = { "BufReadPre" },
-  dependencies = {
-    "nvimtools/none-ls-extras.nvim",
-  },
-  opts = function(_, opts)
-    -- opts variable is the default configuration table for the setup function call
-    local null_ls = require "null-ls"
-    local diagnostics = null_ls.builtins.diagnostics
-    local completion = null_ls.builtins.completion
-
-    -- Check supported formatters and linters
-    -- https://github.com/nvimtools/none-ls.nvim/tree/main/lua/null-ls/builtins/formatting
-    -- https://github.com/nvimtools/none-ls.nvim/tree/main/lua/null-ls/builtins/diagnostics
-
-    -- Only insert new sources, do not replace the existing ones
-    -- (If you wish to replace, use `opts.sources = {}` instead of the `list_insert_unique` function)
-    opts.sources = require("astrocore").list_insert_unique(opts.sources, {
-      -- UX/Code Quality
-      diagnostics.trail_space.with {
-        disabled_filetypes = {
-          "javascript",
-          "javascriptreact",
-          "typescript",
-          "typescriptreact",
+  {
+    "nvimtools/none-ls.nvim",
+    opts = function(_, opts)
+      local diagnostics = require("null-ls").builtins.diagnostics
+      opts.sources = require("astrocore").list_insert_unique(opts.sources, {
+        diagnostics.trail_space.with {
+          disabled_filetypes = { "javascript", "javascriptreact", "typescript", "typescriptreact" },
         },
-      },
-      diagnostics.codespell,
-      diagnostics.stylelint,
-      diagnostics.gitlint,
-      diagnostics.commitlint,
-      completion.spell,
-      completion.tags,
-    })
-  end,
+        diagnostics.stylelint.with {
+          -- without a config stylelint reports an error in every file
+          runtime_condition = function(params)
+            return vim.fs.find(stylelint_configs, { path = params.bufname, upward = true })[1] ~= nil
+          end,
+        },
+      })
+    end,
+  },
+  {
+    "jay-babu/mason-null-ls.nvim",
+    opts = {
+      methods = { formatting = false, completion = false },
+      handlers = { stylelint = function() end }, -- set up above
+    },
+  },
 }

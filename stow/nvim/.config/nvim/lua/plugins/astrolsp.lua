@@ -1,116 +1,103 @@
--- AstroLSP allows you to customize the features in AstroNvim's LSP configuration engine
--- Configuration documentation can be found with `:h astrolsp`
+-- LANGUAGE SUPPORT: WHERE EACH PART LIVES
+--
+--   lua/community.lua           one line per language. Each pack brings its language server,
+--                               debugger, highlighting and the tools it needs.
+--   lua/plugins/astrolsp.lua    (this file) changes to those language servers, and which to turn off.
+--   lua/plugins/conform.lua     all formatting, on save and with <Leader>lf. Nothing else formats.
+--   lua/plugins/none-ls.lua     extra linters that are not language servers.
+--   lua/plugins/mason.lua       tools to install that no pack installs.
+--   lua/plugins/autocmds.lua    things that happen by themselves (cursor, error lines, zellij).
+--
+-- To see what runs in the current file: :checkhealth vim.lsp, :ConformInfo, :NullLsInfo
 
 ---@type LazySpec
 return {
   "AstroNvim/astrolsp",
   ---@type AstroLSPOpts
   opts = {
-    -- Configuration table of features provided by AstroLSP
     features = {
-      codelens = true, -- enable/disable codelens refresh on start
-      inlay_hints = false, -- enable/disable inlay hints on start
-      semantic_tokens = true, -- enable/disable semantic token highlighting
+      codelens = true,
+      inlay_hints = false, -- <Leader>uh turns them on for one file
+      semantic_tokens = true,
     },
-    -- customize lsp formatting options
-    formatting = {
-      -- control auto formatting on save
-      format_on_save = {
-        enabled = false, -- enable or disable format on save globally
-        allow_filetypes = { -- enable format on save for specified filetypes only
-          -- "go",
-        },
-        ignore_filetypes = { -- disable format on save for specified filetypes
-          -- "python",
+    mappings = {
+      n = {
+        -- These four hide SmartMotion keys: select from word to word, and the global pins I, K and D.
+        gs = false, -- now <Leader>lg
+        gI = false, -- `gri` does the same
+        gK = false, -- <Leader>lh does the same
+        gD = false,
+        ["<Leader>lg"] = {
+          function() require("vtsls").commands.goto_source_definition() end,
+          desc = "Go to the source, not the types",
+          cond = function(client) return client.name == "vtsls" end,
         },
       },
-      disabled = { -- disable formatting capabilities for the listed language servers
-        -- disable lua_ls formatting capability if you want to use StyLua to format your lua code
-      },
-      timeout_ms = 1000, -- default format timeout
-      -- filter = function(client) -- fully override the default formatting function
-      --   return true
-      -- end
     },
-    -- enable servers that you already have installed without mason
-    servers = {},
-    -- customize language server configuration options passed to `lspconfig`
     ---@diagnostic disable: missing-fields
     config = {
       lua_ls = {
+        settings = { Lua = { diagnostics = { enable = false } } },
+      },
+      tailwindcss = {
+        -- It asks Neovim to watch all folders of the project, worktrees and node_modules included. In a large
+        -- project that froze Neovim for seconds, so say yes and do not watch. (Saying no up front makes it watch
+        -- by itself, and then it never gets ready.) After a change to the Tailwind config: :LspRestart
+        handlers = {
+          ["client/registerCapability"] = function(err, result, ctx)
+            result.registrations = vim.tbl_filter(
+              function(registration) return registration.method ~= "workspace/didChangeWatchedFiles" end,
+              result.registrations
+            )
+            return vim.lsp.handlers["client/registerCapability"](err, result, ctx)
+          end,
+        },
+        -- It also loads every Tailwind project it finds, so a copy per git worktree, and gives no classes until it
+        -- has them all. The first four are its defaults.
         settings = {
-          Lua = {
-            diagnostics = {
-              enable = false,
+          tailwindCSS = {
+            classFunctions = { "cn", "cva", "clsx", "cx", "twMerge" }, -- not only className="..."
+            files = {
+              exclude = {
+                "**/.git/**",
+                "**/node_modules/**",
+                "**/.hg/**",
+                "**/.svn/**",
+                "**/.worktrees/**",
+                "**/.claude/worktrees/**",
+              },
             },
           },
         },
       },
       vtsls = {
-        settings = {
-          typescript = {
-            tsconfigPath = "tsconfig.lint.json",
-          },
+        -- use the TypeScript version of the project, not the one that comes with vtsls
+        settings = { vtsls = { autoUseWorkspaceTsdk = true } },
+        handlers = {
+          ["textDocument/publishDiagnostics"] = function(err, result, ctx)
+            vim.lsp.handlers["textDocument/publishDiagnostics"](err, result, ctx)
+            if result then require("ts_imports").on_new_errors(vim.uri_to_bufnr(result.uri)) end
+          end,
         },
+        -- TypeScript watches every folder of the project. Git worktrees are full copies of it, with their
+        -- own node_modules, and watching those kept it loading for minutes. This is the full path, so that
+        -- a worktree itself is still watched when Neovim is opened in it.
+        before_init = function(_, config)
+          if not config.root_dir then return end
+          config.settings = vim.tbl_deep_extend("force", config.settings or {}, {
+            typescript = {
+              tsserver = { watchOptions = { excludeDirectories = { vim.fs.joinpath(config.root_dir, ".worktrees") } } },
+            },
+          })
+        end,
       },
     },
-    -- customize how language servers are attached
+    -- Every server that Mason has installed starts by itself. `false` keeps one off.
     handlers = {
-      eslint = false,
-      tsserver = false, -- using vtsls instead
-      biome = function(server, opts) require("lspconfig")[server].setup(opts) end,
-      -- a function without a key is simply the default handler, functions take two parameters, the server name and the configured options table for that server
-      -- function(server, opts) require("lspconfig")[server].setup(opts) end
-
-      -- the key is the server that is being setup with `lspconfig`
-      -- rust_analyzer = false, -- setting a handler to false will disable the set up of that language server
-      -- pyright = function(_, opts) require("lspconfig").pyright.setup(opts) end -- or a custom handler function can be passed
+      eslint = false, -- remove this line to get ESLint in projects that have an ESLint config
+      dockerls = false, -- docker_language_server does this
+      docker_compose_language_service = false, -- docker_language_server does this
+      stylua = false, -- conform runs stylua
     },
-    -- Configure buffer local auto commands to add when attaching a language server
-    autocmds = {
-      -- first key is the `augroup` to add the auto commands to (:h augroup)
-      lsp_codelens_refresh = {
-        -- Optional condition to create/delete auto command group
-        -- can either be a string of a client capability or a function of `fun(client, bufnr): boolean`
-        -- condition will be resolved for each client on each execution and if it ever fails for all clients,
-        -- the auto commands will be deleted for that buffer
-        cond = "textDocument/codeLens",
-        -- cond = function(client, bufnr) return client.name == "lua_ls" end,
-        -- list of auto commands to set
-        {
-          -- events to trigger
-          event = { "InsertLeave", "BufEnter" },
-          -- the rest of the autocmd options (:h nvim_create_autocmd)
-          desc = "Refresh codelens (buffer)",
-          callback = function(args)
-            if require("astrolsp").config.features.codelens then vim.lsp.codelens.refresh { bufnr = args.buf } end
-          end,
-        },
-      },
-    },
-    -- mappings to be set up on attaching of a language server
-    mappings = {
-      n = {
-        -- a `cond` key can provided as the string of a server capability to be required to attach, or a function with `client` and `bufnr` parameters from the `on_attach` that returns a boolean
-        gD = {
-          function() vim.lsp.buf.declaration() end,
-          desc = "Declaration of current symbol",
-          cond = "textDocument/declaration",
-        },
-        ["<Leader>uY"] = {
-          function() require("astrolsp.toggles").buffer_semantic_tokens() end,
-          desc = "Toggle LSP semantic highlight (buffer)",
-          cond = function(client)
-            return client.supports_method "textDocument/semanticTokens/full" and vim.lsp.semantic_tokens ~= nil
-          end,
-        },
-      },
-    },
-    -- A custom `on_attach` function to be run after the default `on_attach` function
-    -- takes two parameters `client` and `bufnr`  (`:h lspconfig-setup`)
-    on_attach = function(client, bufnr)
-      -- this would disable semanticTokensProvider for all clients
-      -- client.server_capabilities.semanticTokensProvider = nil
-    end,
   },
 }

@@ -1,10 +1,11 @@
--- Get the first matching ancestor node
+-- What the menu shows where: lua/completion_context.lua
 ---@type LazySpec
 return {
   "saghen/blink.cmp",
   dependencies = {
     "xzbdmw/colorful-menu.nvim",
   },
+  init = function() require("completion_context").setup() end,
   ---@module 'blink.cmp'
   ---@type blink.cmp.Config
   opts = {
@@ -35,6 +36,23 @@ return {
     },
     sources = {
       min_keyword_length = 0,
+      providers = {
+        lsp = {
+          override = {
+            get_completions = function(...) return require("completion_context").get_completions(...) end,
+            get_trigger_characters = function(...) return require("completion_context").get_trigger_characters(...) end,
+          },
+        },
+        -- nothing typed yet: no snippets and no words from open files
+        snippets = {
+          min_keyword_length = 1,
+          should_show_items = function() return require("completion_context").free_text() end,
+        },
+        buffer = {
+          min_keyword_length = 1,
+          should_show_items = function() return require("completion_context").free_text() end,
+        },
+      },
     },
   },
 }
