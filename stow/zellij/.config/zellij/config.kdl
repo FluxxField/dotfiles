@@ -3,8 +3,30 @@
 //
 
 keybinds clear-defaults=true {
+    // Zellij is locked in Neovim and Claude Code panes (see autolock below), so their
+    // Ctrl keys reach them. The Alt keys still work there.
     locked {
         bind "Ctrl g" { SwitchToMode "normal"; }
+        // passed to Neovim, which moves between its own splits first; elsewhere they change pane
+        // (full path, not an alias: open sessions only learn aliases when they start)
+        bind "Alt h" { MessagePlugin "file:~/.config/zellij/plugins/altkeys.wasm" { name "h"; }; }
+        bind "Alt j" { MessagePlugin "file:~/.config/zellij/plugins/altkeys.wasm" { name "j"; }; }
+        bind "Alt k" { MessagePlugin "file:~/.config/zellij/plugins/altkeys.wasm" { name "k"; }; }
+        bind "Alt l" { MessagePlugin "file:~/.config/zellij/plugins/altkeys.wasm" { name "l"; }; }
+        bind "Alt a" { GoToNextAttention; }
+        bind "Alt f" { ToggleFloatingPanes; }
+        bind "Alt n" { NewPane; }
+    }
+    shared_among "normal" "locked" {
+        bind "Alt 1" { GoToTab 1; }
+        bind "Alt 2" { GoToTab 2; }
+        bind "Alt 3" { GoToTab 3; }
+        bind "Alt 4" { GoToTab 4; }
+        bind "Alt 5" { GoToTab 5; }
+        bind "Alt 6" { GoToTab 6; }
+        bind "Alt 7" { GoToTab 7; }
+        bind "Alt 8" { GoToTab 8; }
+        bind "Alt 9" { GoToTab 9; }
     }
     pane {
         bind "left" { MoveFocus "left"; }
@@ -25,6 +47,18 @@ keybinds clear-defaults=true {
         bind "r" { NewPane "right"; SwitchToMode "normal"; }
         bind "w" { ToggleFloatingPanes; SwitchToMode "normal"; }
         bind "z" { TogglePaneFrames; SwitchToMode "normal"; }
+        // zellij 0.46 attention (stock keys; clear-defaults drops them)
+        bind "u" { MutePane; SwitchToMode "normal"; }
+        bind "g" { IgnorePaneOutput; SwitchToMode "normal"; }
+        bind "v" { WatchPane; SwitchToMode "normal"; }
+        // same as Neovim: | and \ split, q closes, HJKL moves the pane itself
+        bind "|" { NewPane "right"; SwitchToMode "normal"; }
+        bind "\\" { NewPane "down"; SwitchToMode "normal"; }
+        bind "q" { CloseFocus; SwitchToMode "normal"; }
+        bind "H" { MovePane "left"; }
+        bind "J" { MovePane "down"; }
+        bind "K" { MovePane "up"; }
+        bind "L" { MovePane "right"; }
     }
     tab {
         bind "left" { GoToPreviousTab; }
@@ -53,6 +87,11 @@ keybinds clear-defaults=true {
         bind "Ctrl t" { SwitchToMode "normal"; }
         bind "x" { CloseTab; SwitchToMode "normal"; }
         bind "tab" { ToggleTab; }
+        bind "u" { MuteTab; SwitchToMode "normal"; }
+        // same as Neovim: q closes, < and > move the tab
+        bind "q" { CloseTab; SwitchToMode "normal"; }
+        bind "<" { MoveTab "left"; }
+        bind ">" { MoveTab "right"; }
     }
     resize {
         bind "left" { Resize "Increase left"; }
@@ -99,6 +138,7 @@ keybinds clear-defaults=true {
         bind "s" { SwitchToMode "entersearch"; SearchInput 0; }
     }
     search {
+        bind "N" { Search "up"; }
         bind "c" { SearchToggleOption "CaseSensitivity"; }
         bind "n" { Search "down"; }
         bind "o" { SearchToggleOption "WholeWord"; }
@@ -114,6 +154,13 @@ keybinds clear-defaults=true {
             SwitchToMode "normal"
         }
         bind "Ctrl o" { SwitchToMode "normal"; }
+        // zellij 0.46 attention and session history (stock keys)
+        bind "i" { ToggleSessionCard; SwitchToMode "normal"; }
+        bind "n" { GoToNextAttention; SwitchToMode "normal"; }
+        bind "u" { MuteSession; SwitchToMode "normal"; }
+        bind "tab" { ToggleSession; SwitchToMode "normal"; }
+        bind "left" { GoToPreviousSession; SwitchToMode "normal"; }
+        bind "right" { GoToNextSession; SwitchToMode "normal"; }
         bind "p" {
             LaunchOrFocusPlugin "plugin-manager" {
                 floating true
@@ -133,6 +180,7 @@ keybinds clear-defaults=true {
         bind "Alt +" { Resize "Increase"; }
         bind "Alt -" { Resize "Decrease"; }
         bind "Alt =" { Resize "Increase"; }
+        bind "Alt a" { GoToNextAttention; }
         bind "Alt [" { PreviousSwapLayout; }
         bind "Alt ]" { NextSwapLayout; }
         bind "Alt f" { ToggleFloatingPanes; }
@@ -199,6 +247,14 @@ keybinds clear-defaults=true {
         bind "l" { PageScrollDown; }
         bind "Ctrl s" { SwitchToMode "normal"; }
         bind "u" { HalfPageScrollUp; }
+        // same as Neovim
+        bind "Ctrl d" { HalfPageScrollDown; }
+        bind "Ctrl u" { HalfPageScrollUp; }
+        bind "g" { ScrollToTop; }
+        bind "G" { ScrollToBottom; }
+        bind "/" { SwitchToMode "entersearch"; SearchInput 0; }
+        bind "q" { ScrollToBottom; SwitchToMode "normal"; }
+        bind "i" { ScrollToBottom; SwitchToMode "normal"; }
     }
     entersearch {
         bind "Ctrl c" { SwitchToMode "scroll"; }
@@ -233,6 +289,11 @@ keybinds clear-defaults=true {
         bind "j" { MoveFocus "down"; SwitchToMode "normal"; }
         bind "k" { MoveFocus "up"; SwitchToMode "normal"; }
         bind "l" { MoveFocus "right"; SwitchToMode "normal"; }
+        // Swap the focused side-column session into main (left). In a workstream
+        // tab main is the only pane to the left of the column, so "left" from any
+        // column pane is a swap with main; the swap layout survives it (verified
+        // zellij 0.45.1, 2026-10-06). On main itself it does nothing.
+        bind "m" { MovePane "left"; SwitchToMode "normal"; }
         bind "n" { GoToNextTab; SwitchToMode "normal"; }
         bind "o" { FocusNextPane; }
         bind "p" { GoToPreviousTab; SwitchToMode "normal"; }
@@ -243,6 +304,33 @@ keybinds clear-defaults=true {
 // Plugin aliases - can be used to change the implementation of Zellij
 // changing these requires a restart to take effect
 plugins {
+    // Bottom bar: zjstatus with per-mode key hints and the Claude attention
+    // counts from scripts/attn-summary (2026-12-14). Layouts use location="zjbar".
+    zjbar location="file:~/.config/zellij/plugins/zjstatus.wasm" {
+        format_left  "{mode}"
+        format_right "{command_attn}#[bg=0] "
+        format_space "#[bg=0]"
+        format_hide_on_overlength "true"
+        format_precedence "rlc"
+        mode_normal        "#[bg=4,fg=0,bold] NORMAL #[bg=0]  #[bg=0,fg=7,bold]Alt+a #[bg=0,fg=8]needs you  #[bg=0,fg=7,bold]Ctrl+o #[bg=0,fg=8]session  #[bg=0,fg=7,bold]Ctrl+t #[bg=0,fg=8]tab  #[bg=0,fg=7,bold]Ctrl+p #[bg=0,fg=8]pane  #[bg=0,fg=7,bold]Ctrl+s #[bg=0,fg=8]scroll "
+        mode_locked        "#[bg=8,fg=0,bold] LOCKED #[bg=0]  #[bg=0,fg=7,bold]Ctrl+g #[bg=0,fg=8]menus  #[bg=0,fg=7,bold]Alt+a #[bg=0,fg=8]needs you  #[bg=0,fg=7,bold]Alt+hjkl #[bg=0,fg=8]panes  #[bg=0,fg=7,bold]Alt+1-9 #[bg=0,fg=8]tabs "
+        mode_pane          "#[bg=2,fg=0,bold] PANE #[bg=0]  #[bg=0,fg=7,bold]n #[bg=0,fg=8]new  #[bg=0,fg=7,bold]| #[bg=0,fg=8]right  #[bg=0,fg=7,bold]\\ #[bg=0,fg=8]down  #[bg=0,fg=7,bold]q #[bg=0,fg=8]close  #[bg=0,fg=7,bold]f #[bg=0,fg=8]fullscreen  #[bg=0,fg=7,bold]e #[bg=0,fg=8]float  #[bg=0,fg=7,bold]w #[bg=0,fg=8]floats  #[bg=0,fg=7,bold]c #[bg=0,fg=8]rename  #[bg=0,fg=7,bold]u #[bg=0,fg=8]mute  #[bg=0,fg=7,bold]esc #[bg=0,fg=8]back  "
+        mode_tab           "#[bg=2,fg=0,bold] TAB #[bg=0]  #[bg=0,fg=7,bold]1-9 #[bg=0,fg=8]go  #[bg=0,fg=7,bold]h/l #[bg=0,fg=8]prev/next  #[bg=0,fg=7,bold]tab #[bg=0,fg=8]last  #[bg=0,fg=7,bold]n #[bg=0,fg=8]new  #[bg=0,fg=7,bold]r #[bg=0,fg=8]rename  #[bg=0,fg=7,bold]q #[bg=0,fg=8]close  #[bg=0,fg=7,bold]b #[bg=0,fg=8]break pane out  #[bg=0,fg=7,bold]u #[bg=0,fg=8]mute  #[bg=0,fg=7,bold]esc #[bg=0,fg=8]back  "
+        mode_resize        "#[bg=5,fg=0,bold] RESIZE #[bg=0]  #[bg=0,fg=7,bold]hjkl #[bg=0,fg=8]grow  #[bg=0,fg=7,bold]HJKL #[bg=0,fg=8]shrink  #[bg=0,fg=7,bold]+/- #[bg=0,fg=8]size  #[bg=0,fg=7,bold]esc #[bg=0,fg=8]back  "
+        mode_move          "#[bg=5,fg=0,bold] MOVE #[bg=0]  #[bg=0,fg=7,bold]hjkl #[bg=0,fg=8]move pane  #[bg=0,fg=7,bold]n/p #[bg=0,fg=8]next/prev  #[bg=0,fg=7,bold]esc #[bg=0,fg=8]back  "
+        mode_scroll        "#[bg=6,fg=0,bold] SCROLL #[bg=0]  #[bg=0,fg=7,bold]j/k #[bg=0,fg=8]scroll  #[bg=0,fg=7,bold]g/G #[bg=0,fg=8]top/end  #[bg=0,fg=7,bold]/ #[bg=0,fg=8]search  #[bg=0,fg=7,bold]e #[bg=0,fg=8]open in nvim  #[bg=0,fg=7,bold]q #[bg=0,fg=8]back  "
+        mode_enter_search  "#[bg=6,fg=0,bold] SEARCH #[bg=0]  #[bg=0,fg=7,bold]enter #[bg=0,fg=8]search  #[bg=0,fg=7,bold]esc #[bg=0,fg=8]cancel  "
+        mode_search        "#[bg=6,fg=0,bold] SEARCH #[bg=0]  #[bg=0,fg=7,bold]n/N #[bg=0,fg=8]next/prev  #[bg=0,fg=7,bold]c #[bg=0,fg=8]case  #[bg=0,fg=7,bold]w #[bg=0,fg=8]wrap  #[bg=0,fg=7,bold]o #[bg=0,fg=8]whole word  #[bg=0,fg=7,bold]esc #[bg=0,fg=8]back  "
+        mode_session       "#[bg=13,fg=0,bold] SESSION #[bg=0]  #[bg=0,fg=7,bold]n #[bg=0,fg=8]needs you  #[bg=0,fg=7,bold]i #[bg=0,fg=8]card  #[bg=0,fg=7,bold]w #[bg=0,fg=8]sessions  #[bg=0,fg=7,bold]tab #[bg=0,fg=8]last session  #[bg=0,fg=7,bold]←/→ #[bg=0,fg=8]history  #[bg=0,fg=7,bold]u #[bg=0,fg=8]mute  #[bg=0,fg=7,bold]d #[bg=0,fg=8]detach  #[bg=0,fg=7,bold]c #[bg=0,fg=8]config  #[bg=0,fg=7,bold]esc #[bg=0,fg=8]back  "
+        mode_tmux          "#[bg=3,fg=0,bold] TMUX #[bg=0]  #[bg=0,fg=7,bold]c #[bg=0,fg=8]new tab  #[bg=0,fg=7,bold]n/p #[bg=0,fg=8]tabs  #[bg=0,fg=7,bold]\"/% #[bg=0,fg=8]split  #[bg=0,fg=7,bold]z #[bg=0,fg=8]fullscreen  #[bg=0,fg=7,bold][ #[bg=0,fg=8]scroll  #[bg=0,fg=7,bold], #[bg=0,fg=8]rename tab  #[bg=0,fg=7,bold]d #[bg=0,fg=8]detach  #[bg=0,fg=7,bold]esc #[bg=0,fg=8]back  "
+        mode_rename_tab    "#[bg=3,fg=0,bold] RENAME TAB #[bg=0]  #[bg=0,fg=7,bold]enter #[bg=0,fg=8]save  #[bg=0,fg=7,bold]esc #[bg=0,fg=8]undo  "
+        mode_rename_pane   "#[bg=3,fg=0,bold] RENAME PANE #[bg=0]  #[bg=0,fg=7,bold]enter #[bg=0,fg=8]save  #[bg=0,fg=7,bold]esc #[bg=0,fg=8]undo  "
+        mode_default_to_mode "normal"
+        command_attn_command    "/home/keenan/.config/zellij/scripts/attn-summary"
+        command_attn_format     "{stdout}"
+        command_attn_interval   "2"
+        command_attn_rendermode "dynamic"
+    }
     compact-bar location="zellij:compact-bar"
     configuration location="zellij:configuration"
     filepicker location="zellij:strider" {
@@ -256,11 +344,11 @@ plugins {
     welcome-screen location="zellij:session-manager" {
         welcome_screen true
     }
+    // Locks zellij while Neovim or Claude Code is focused. cca is the Claude account
+    // switcher: with --shared it stays the pane's command, "bash /path/to/cca".
     autolock location="file:~/.config/zellij/plugins/zellij-autolock.wasm" {
         is_enabled true
-        triggers "nvim|vim|v|nv"  // Lock when any open these programs open. They are expected to unlock themselves when closed (e.g., using zellij.vim plugin).
-        watch_triggers "fzf|zoxide|atuin|atac"  // Lock when any of these open and monitor until closed.
-        watch_interval "1.0"  // When monitoring, check every X seconds.
+        lock_regex "^(nvim|vim|v|nv|claude|fzf|zoxide|atuin|yazi|atac)$|/cca( |$)"
         reaction_seconds "0.3"
     }
 }
@@ -270,6 +358,8 @@ plugins {
 // eg. "https://example.com/my-plugin.wasm"
 load_plugins {
     autolock
+    // Alt+h/j/k/l while locked. Our own; the source is in ~/.dotfiles/zellij-altkeys.
+    "file:~/.config/zellij/plugins/altkeys.wasm"
 }
 
 // Use a simplified UI without special fonts (arrow glyphs)
@@ -277,12 +367,12 @@ load_plugins {
 //   - true
 //   - false (Default)
 //
-// simplified_ui true
+simplified_ui true
 
 // Choose the theme that is specified in the themes section.
 // Default: default
 //
-theme "kanagawa"
+theme "terminal"
 
 // Choose the base input mode of zellij.
 // Default: normal
@@ -448,3 +538,4 @@ default_layout "default"
 // Default: true (if the host terminal supports it)
 //
 // support_kitty_keyboard_protocol false
+show_startup_tips false

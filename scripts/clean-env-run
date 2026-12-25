@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Run a command with Claude Code and zellij variables stripped, so a zellij
+# server or client started from inside a Claude shell does not inherit them
+# (an inherited CLAUDE_CODE_CHILD_SESSION turns transcript saving off).
+set -euo pipefail
+unset_args=()
+while IFS='=' read -r name _; do
+  case "$name" in
+    CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_CONFIG_DIR|CLAUDE_CODE_*|CCA_*|ZELLIJ|ZELLIJ_*) unset_args+=(-u "$name") ;;
+  esac
+done < <(env)
+exec env "${unset_args[@]}" "$@"

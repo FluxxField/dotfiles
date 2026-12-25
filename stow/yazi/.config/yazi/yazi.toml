@@ -1,0 +1,10 @@
+# yazi: file manager with vim keys. Start it with `y` to end up in the folder you were in when you quit.
+[mgr]
+ratio = [1, 3, 4]
+show_hidden = true
+sort_by = "natural"
+linemode = "size"
+scrolloff = 8
+
+[preview]
+wrap = "yes"

@@ -1,0 +1,45 @@
+// Workstream tabs: one Claude session per pane. Main on the left at 60%, the
+// rest in a side column that stacks (one expanded, the others as title bars)
+// once a tab holds 4+ sessions.
+//
+// cca splices everything inside this layout block into the layouts it generates
+// (cca::workstream_layout, cca::snapshot_layout), so this file must define no
+// `tab` of its own. Swap-layout pane counts include the tab bar and status bar:
+// 3 panes = one session. A swap entry takes only one constraint.
+layout {
+    default_tab_template {
+        pane size=1 borderless=true {
+            plugin location="zellij:tab-bar"
+        }
+        children
+        pane size=1 borderless=true {
+            plugin location="zjbar"
+        }
+    }
+    tab_template name="ws" {
+        pane size=1 borderless=true {
+            plugin location="zellij:tab-bar"
+        }
+        children
+        pane size=1 borderless=true {
+            plugin location="zjbar"
+        }
+    }
+    swap_tiled_layout name="workstream" {
+        ws max_panes=3 {
+            pane
+        }
+        ws max_panes=5 {
+            pane split_direction="vertical" {
+                pane size="60%"
+                pane split_direction="horizontal" { children; }
+            }
+        }
+        ws min_panes=6 {
+            pane split_direction="vertical" {
+                pane size="60%"
+                pane stacked=true { children; }
+            }
+        }
+    }
+}

@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""One-line attention summary for the zjstatus bar.
+
+Reads zellij 0.46's own attention state (list-panes --json) for every running
+session and prints zjstatus-formatted counts, e.g. "⚠ 1  ● 2  ⠋ 6".
+Every tab runs its own copy of the bar, so the result is cached for a couple
+of seconds in $XDG_RUNTIME_DIR and shared between them.
+"""
+import fcntl
+import json
+import os
+import subprocess
+import sys
+import time
+
+CACHE_SECONDS = 2.0
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/zellij-attn-{os.getuid()}"
+CACHE = os.path.join(RUNTIME, "zellij-attn.txt")
+LOCK = CACHE + ".lock"
+
+# The terminal's own colours, on the bar's background (0).
+YELLOW, GREEN, BLUE, GRAY, BAR = 3, 2, 4, 8, 0
+
+
+def zellij(*args: str) -> str:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("ZELLIJ")}
+    try:
+        out = subprocess.run(["zellij", *args], capture_output=True, text=True,
+                             timeout=1.5, env=env)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return out.stdout if out.returncode == 0 else ""
+
+
+def running_sessions() -> list[str]:
+    names = []
+    for line in zellij("list-sessions", "-n").splitlines():
+        if "EXITED" in line or not line.strip():
+            continue
+        names.append(line.split()[0])
+    return names
+
+
+def summarize() -> str:
+    blocked = your_turn = working = 0
+    for name in running_sessions():
+        try:
+            panes = json.loads(zellij("-s", name, "action", "list-panes", "--json") or "[]")
+        except json.JSONDecodeError:
+            continue
+        for p in panes:
+            if p.get("is_plugin"):
+                continue
+            a = p.get("attention") or {}
+            if a.get("muted"):
+                continue
+            status = a.get("status")
+            if status in ("NeedsYou", "Failed"):
+                blocked += 1
+            elif status == "Done" and not a.get("seen"):
+                your_turn += 1
+            elif status == "Working":
+                working += 1
+    parts = []
+    if blocked:
+        parts.append(f"#[bg={YELLOW},fg={BAR},bold] ● {blocked} need you ")
+    if your_turn:
+        parts.append(f"#[bg={BAR},fg={GREEN}]✓ {your_turn} done")
+    if working:
+        parts.append(f"#[bg={BAR},fg={BLUE}]○ {working} working")
+    return f"#[bg={BAR}]  ".join(parts) if parts else f"#[bg={BAR},fg={GRAY}]all quiet"
+
+
+def main() -> None:
+    os.makedirs(RUNTIME, exist_ok=True)
+    with open(LOCK, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            if time.time() - os.path.getmtime(CACHE) < CACHE_SECONDS:
+                sys.stdout.write(open(CACHE).read())
+                return
+        except OSError:
+            pass
+        text = summarize()
+        tmp = CACHE + ".tmp"
+        with open(tmp, "w") as f:
+            f.write(text)
+        os.replace(tmp, CACHE)
+        sys.stdout.write(text)
+
+
+if __name__ == "__main__":
+    main()

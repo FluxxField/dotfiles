@@ -1,16 +1,10 @@
 [user]
 	name = Keenan Johns
 	email = keenanjj13@protonmail.com
-	signingkey = 665F3EDCE9AB996D
-
-[commit]
-	gpgsign = true
-
-[tag]
-	gpgSign = true
-
+	signingkey = 409BCB2D01409AE5C780AD5D8B265ACE749EA7A0
 [gpg]
 	program = gpg
+	format = openpgp
 
 [core]
 	editor = nvim
@@ -25,6 +19,36 @@
 
 [merge]
 	tool = nvimdiff
+	conflictStyle = zdiff3
 
 [diff]
 	tool = nvimdiff
+	algorithm = histogram
+[credential "https://github.com"]
+	helper = 
+	helper = !gh auth git-credential
+[credential "https://gist.github.com"]
+	helper = 
+	helper = !gh auth git-credential
+
+[commit]
+	gpgsign = true
+	verbose = true
+[tag]
+	gpgsign = true
+[rerere]
+	enabled = true
+[push]
+	autoSetupRemote = true
+[fetch]
+	prune = true
+[branch]
+	sort = -committerdate
+[rebase]
+	updateRefs = true
+
+# Which email goes with which company. Not in this repo: scripts/copy-private.sh brings it.
+[include]
+	path = ~/.config/git/local.inc
+[include]
+	path = ~/.config/git/delta.inc

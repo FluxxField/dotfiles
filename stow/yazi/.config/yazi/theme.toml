@@ -1,0 +1,3 @@
+# yazi already uses the terminal's 16 colours, which follow Neovim. These only make it quieter.
+[mgr]
+border_style = { fg = "darkgray" }

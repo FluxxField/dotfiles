@@ -1,0 +1,17 @@
+# atuin: searchable shell history on Ctrl+r. Everything stays on this machine.
+auto_sync = false
+update_check = false
+show_whats_new = false
+
+# The up arrow keeps doing what it always did, only Ctrl+r opens atuin.
+bind_up_arrow = false
+bind_ai_resume = false
+
+# Enter puts the command on the line so you can read it first. Enter again runs it.
+enter_accept = false
+
+style = "compact"
+inline_height = 20
+show_help = false
+
+# Colours: atuin's default theme uses the terminal's own colours, which follow Neovim.

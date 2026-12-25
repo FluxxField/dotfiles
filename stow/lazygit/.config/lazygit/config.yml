@@ -1,0 +1,13 @@
+# lazygit 0.68 or newer (older ones call diffRenderers "pagers" or "paging"). Colours are the terminal's own, which follow Neovim.
+gui:
+  nerdFontsVersion: "3"
+  border: rounded
+  theme:
+    activeBorderColor: [blue, bold]
+    inactiveBorderColor: ["8"]
+    searchingActiveBorderColor: [yellow, bold]
+    optionsTextColor: [blue]
+    selectedLineBgColor: [reverse]
+git:
+  diffRenderers:
+    - command: delta --paging=never
