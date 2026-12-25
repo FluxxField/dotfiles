@@ -695,7 +695,9 @@ local function session_keys(r)
 end
 
 --- Rename what is under the cursor, wherever it is used.
-function M.start()
+---@param ready fun(ok: boolean)? called when the name is selected, or when it will not be
+function M.start(ready)
+  ready = ready or function() end
   local buf = vim.api.nvim_get_current_buf()
   local pos = vim.api.nvim_win_get_cursor(0)
   local line = vim.api.nvim_get_current_line()
@@ -707,6 +709,7 @@ function M.start()
   end
   if current then stop(current) end
   if not client or not from or not to then
+    ready(false)
     if #vim.lsp.get_clients { bufnr = buf, method = "textDocument/rename" } > 0 then return M.fallback() end
     return vim.notify("No language server here can rename", vim.log.levels.INFO, { title = "Rename" })
   end
@@ -729,22 +732,25 @@ function M.start()
   r.loading = is_loading(client)
   local tick = vim.api.nvim_buf_get_changedtick(buf)
   client:request("textDocument/rename", params_of(r, { newName = r.placeholder }), function(err, result)
-    if current ~= r then return end
+    if current ~= r then return ready(false) end
     if
       vim.api.nvim_get_current_buf() ~= buf
       or vim.api.nvim_buf_get_changedtick(buf) ~= tick
       or vim.api.nvim_get_mode().mode ~= "n"
     then
-      return stop(r)
+      stop(r)
+      return ready(false)
     end
     if err or not result then
       stop(r)
+      ready(false)
       local why = err and err.message or "nothing to rename here"
       return vim.notify(why, vim.log.levels.INFO, { title = "Rename" })
     end
     if not mark_own(r) or not place(r, result) then
       -- One place only, or something this cannot show, like a file that is renamed too.
       stop(r)
+      ready(false)
       return M.fallback()
     end
     session_keys(r)
@@ -752,6 +758,7 @@ function M.start()
     local more = vim.fn.strchars(name) - 1
     -- Selected as in other editors: typing replaces it, and an arrow key or Esc keeps it.
     vim.api.nvim_feedkeys(vim.keycode("v" .. (more > 0 and more .. "l" or "") .. "<C-g>"), "n", false)
+    ready(true)
   end, buf)
 end
 

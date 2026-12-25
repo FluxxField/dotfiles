@@ -1,4 +1,4 @@
--- Tests lua/live_rename.lua of the Neovim config with the real language servers, by typing in a real Neovim.
+-- Tests lua/live_rename.lua and lua/refactor.lua of the Neovim config with the real language servers, by typing in a real Neovim.
 --
 --   nvim -l tests/live_rename.lua            every language at the same time
 --   nvim -l tests/live_rename.lua rust       one of them
@@ -36,7 +36,7 @@ fn main() -> std::io::Result<()> {
   ts = {
     files = {
       ["package.json"] = '{"name":"x"}',
-      ["tsconfig.json"] = '{"compilerOptions":{"strict":true,"module":"esnext","moduleResolution":"bundler"},"include":["src"]}',
+      ["tsconfig.json"] = '{"compilerOptions":{"strict":true,"module":"esnext","moduleResolution":"bundler","jsx":"preserve"},"include":["src"]}',
       ["src/a.ts"] = [[
 import { total } from "./b";
 
@@ -58,6 +58,7 @@ export function mix(first: number) {
 export const twice = (n: number, m = n) => n + n + m; export const größe = twice(1) + twice(2);
 export const doppelt = größe + größe;
 ]],
+      ["src/c.tsx"] = 'export function Card(props: { items: string[] }) {\n  return <p title="x">{props.items.length}</p>;\n}\n',
       ["src/b.ts"] = "export function total(amount: number) {\n  return amount + amount;\n}\n",
     },
     open = "src/a.ts",
@@ -97,12 +98,26 @@ func main() {
 
 local CASES = {
   rust = {
+    { "extract a variable and name it", at = { 15, "left + p" }, keys = { "v12l", "<Space>rv", "both", "<Esc>" }, wait = 700,
+      now = { "    let both = left + p.left;\n    let total = both;" }, undo = 2 },
+    { "extract a variable, typing without a pause", at = { 15, "left + p" }, fast = "v12l rvboth<Esc>", wait = 1500,
+      now = { "    let both = left + p.left;\n    let total = both;" }, undo = 2 },
+    { "extract a variable and keep its name", at = { 15, "left + p" }, keys = { "v12l", "<Space>rv", "<Esc>" }, wait = 700,
+      now = { "    let var_name = left + p.left;\n    let total = var_name;" }, undo = 1 },
+    { "extract a function and name it", at = { 13, "util::" }, keys = { "v14l", "<Space>rf", "begin", "<Esc>" }, wait = 700,
+      now = { "let left = begin();", "fn begin() -> i32 {\n    util::helper(1)" }, undo = 2 },
+    { "inline a variable", at = { 14, "p =" }, keys = { "<Space>ri" }, wait = 2500,
+      now = { "let total = left + Point { left }.left;" }, undo = 1 },
+    { "no inline when a text uses it, because Rust leaves that", at = { 13, "left" }, keys = { "<Space>ri" }, wait = 700,
+      now = { "let left = util::helper(1);", 'println!("{left} {total}");' }, says = "`left` is used inside a text" },
+    { "no inline of a macro", at = { 16, "println" }, keys = { "<Space>ri" }, wait = 700,
+      now = { 'println!("{left} {total}");' }, says = "No variable to inline here" },
     { "typing after ciw follows, also inside a string", at = { 10, "file" }, keys = { "ciw", "en", "try", "<Esc>" },
       during = { [2] = { 'println!("{en:?} {}", en.file_name' } },
       now = { "let entry = dir?;", 'println!("{entry:?} {}", entry.file_name()' }, undo = true },
     { "fast typing", at = { 10, "file" }, fast = "ciwentry<Esc>",
       now = { "let entry = dir?;", 'println!("{entry:?} {}", entry.file_name()' }, undo = true },
-    { "adding to a name", at = { 10, "file" }, keys = { "ea", "_name", "<Esc>" },
+    { "adding to a name", at = { 10, "e = dir" }, keys = { "a", "_name", "<Esc>" },
       now = { "let file_name = dir?;", "{file_name:?} {}\", file_name.file_name()" }, undo = true },
     { "caw takes the space too", at = { 10, "file" }, keys = { "caw", "entry", "<Esc>" },
       now = { "let entry= dir?;", "{entry:?} {}\", entry.file_name()" }, undo = true },
@@ -116,7 +131,7 @@ local CASES = {
       now = { "let file = dir?;", '"{file:?} {}", dirs.file_name()' } },
     { "putting mut in front changes nothing else", at = { 13, "left" }, keys = { "i", "mu", "t ", "<Esc>" },
       now = { "let mut left = util", "Point { left }", "{left} {total}" } },
-    { "a type after the name changes nothing else", at = { 13, "left" }, keys = { "ea", ": ", "i32", "<Esc>" },
+    { "a type after the name changes nothing else", at = { 13, "t = util" }, keys = { "a", ": ", "i32", "<Esc>" },
       now = { "let left: i32 = util", "Point { left }", "{left} {total}" } },
     { "mut and a new name", at = { 13, "left" }, keys = { "ciw", "mut ", "side", "<Esc>" },
       now = { "let mut side = util", "Point { left: side }", "let total = side + p.left", "{side} {total}" }, undo = true },
@@ -144,12 +159,25 @@ local CASES = {
       now = { "let entry = dir?;", "let entry = util", "Point { left }", "{left} {total}" } },
     { "changing a selection", at = { 10, "file" }, keys = { "viwc", "entry", "<Esc>" },
       now = { "let entry = dir?;", "{entry:?} {}\", entry.file_name()" }, undo = true },
-    { "backspace over the name", at = { 10, "file" }, keys = { "ea", "<BS><BS>", "nd", "<Esc>" },
+    { "backspace over the name", at = { 10, "e = dir" }, keys = { "a", "<BS><BS>", "nd", "<Esc>" },
       now = { "let find = dir?;", "{find:?} {}\", find.file_name()" }, undo = true },
     { "moving to another line ends it", at = { 10, "file" }, keys = { "ciw", "entry", "<C-e>", "<Down>", "x", "<Esc>" },
       now = { "let entry = dir?;", "entry.file_name()" } },
   },
   ts = {
+    { "extract a variable and name it", at = { 4, "width" }, keys = { "v13l", "<Space>rv", "surface", "<Esc>" }, wait = 700,
+      now = { "  const surface = width * height;\n  const size = surface;" }, undo = 2 },
+    { "extract a function, choose where, and name it", at = { 4, "width" },
+      keys = { "v13l", "<Space>rf", "<CR>", "measure", "<Esc>" }, wait = 700,
+      now = { "const size = measure();", "function measure() {" }, undo = 2 },
+    { "inline a variable", at = { 4, "size" }, keys = { "<Space>ri" }, wait = 700,
+      now = { "const box = { size: width * height, width };" }, undo = 1 },
+    { "extract from JSX", open = "src/c.tsx", at = { 2, "props" }, keys = { "v17l", "<Space>rv", "count", "<Esc>" }, wait = 700,
+      now = { '  const count = props.items.length;\n  return <p title="x">{count}</p>;' }, undo = 2 },
+    { "half an expression", at = { 4, "size" }, keys = { "v8l", "<Space>rv" }, wait = 700,
+      now = { "const size = width * height;" }, says = "Nothing to extract here" },
+    { "no variable to inline", at = { 6, "return" }, keys = { "<Space>ri" }, wait = 700,
+      now = { "return total(size) + box.size;" }, says = "No variable to inline here" },
     { "shorthand keeps its field", at = { 4, "size" }, keys = { "ciw", "area2", "<Esc>" },
       now = { "const area2 = width", "{ size: area2, width }", "total(area2) + box.size" }, undo = true },
     { "fast typing", at = { 4, "size" }, fast = "ciwarea2<Esc>",
@@ -177,6 +205,13 @@ local CASES = {
       now = { "const s = width", "{ size, width }" } },
   },
   go = {
+    { "extract a variable and name it", at = { 13, "helper" }, keys = { "v11l", "<Space>rv", "again", "<Esc>" }, wait = 700,
+      now = { "\t\tagain := helper(file)\n\t\tfmt.Println(file, again)" }, undo = 2 },
+    { "extract a line into a function and name it", at = { 11, "file" }, keys = { "V", "<Space>rf", "begin", "<Esc>" }, wait = 700,
+      now = { "\tfile := begin()\n", "func begin() int {\n\tfile := helper(1)\n\treturn file" }, undo = 2 },
+    { "inline a use", at = { 12, "file" }, keys = { "<Space>ri" }, wait = 700, now = { "if helper(1) > 1 {" }, undo = 1 },
+    { "inline goes per use", at = { 11, "file" }, keys = { "<Space>ri" }, wait = 700,
+      now = { "file := helper(1)" }, says = "put the cursor on a use" },
     { "a variable", at = { 11, "file" }, keys = { "ciw", "entry", "<Esc>" },
       now = { "entry := helper(1)", "if entry > 1", "Println(entry, helper(entry))" }, undo = true },
     { "a function: its comment and the other file too", at = { 6, "helper" }, keys = { "ciw", "assist", "<Esc>" },
@@ -186,6 +221,8 @@ local CASES = {
       now = { "entry := helper(1)", "if file > 1" } },
   },
   lua = {
+    { "a server without refactorings", at = { 4, "helper(1)" }, keys = { "v8l", "<Space>rv" }, wait = 700,
+      now = { "local file = helper(1)\n" }, says = "Nothing to extract here" },
     { "a variable", at = { 4, "file" }, keys = { "ciw", "entry", "<Esc>" },
       now = { "local entry = helper(1)", "print(entry, helper(entry))" }, undo = true },
     { "typing faster than the server answers", at = { 4, "file" }, fast = "ciwentry<Esc>",
@@ -212,7 +249,9 @@ local function run(lang, part, parts)
     local echo = vim.api.nvim_echo
     vim.api.nvim_echo = function(c, ...) SAID[#SAID + 1] = c[1] and c[1][1] or "" return echo(c, ...) end
   ]]
-  vim.wait(4000)
+  vim.wait(1000)
+  lua 'vim.api.nvim_exec_autocmds("UIEnter", {})' -- loads what waits for a screen, like the picker
+  vim.wait(3000)
   local ready = vim.wait(40000, function()
     return lua [[
       for _, c in ipairs(vim.lsp.get_clients { bufnr = 0, method = "textDocument/rename" }) do
@@ -223,6 +262,7 @@ local function run(lang, part, parts)
     ]]
   end, 300)
   vim.wait(1500)
+  lua "vim.v.errmsg = ''"
   if not ready then print(lang .. ": the language server did not start") failed = 1 end
 
   local cases = {}
@@ -253,10 +293,10 @@ local function run(lang, part, parts)
       vim.rpcrequest(nvim, "nvim_input", key)
       vim.wait(12)
     end
-    if case.fast then vim.wait(500) end
+    if case.fast then vim.wait(case.wait or 500) end
     for i, keys in ipairs(case.keys or {}) do
       vim.rpcrequest(nvim, "nvim_input", keys)
-      vim.wait(350)
+      vim.wait(case.wait or 350)
       for _, want in ipairs(case.during and case.during[i] or {}) do
         check(text(open), want, "while typing")
       end
@@ -272,9 +312,9 @@ local function run(lang, part, parts)
     end
     if case.says then check(table.concat(lua "return SAID", "\n"), case.says, "message") end
     if case.undo then
-      vim.rpcrequest(nvim, "nvim_input", "u")
+      vim.rpcrequest(nvim, "nvim_input", ("u"):rep(case.undo == true and 1 or case.undo))
       vim.wait(300)
-      if text(open) .. "\n" ~= project.files[open] and text(open) ~= project.files[open] then problems[#problems + 1] = "one undo did not bring everything back:\n" .. text(open) end
+      if text(open) .. "\n" ~= project.files[open] and text(open) ~= project.files[open] then problems[#problems + 1] = "undo did not bring everything back:\n" .. text(open) end
     end
     local left = lua [[
       local marks = #vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_create_namespace "live_rename", 0, -1, {})
@@ -302,6 +342,23 @@ local function run(lang, part, parts)
   return failed
 end
 
+--- Newer versions of rust-analyzer choose a name themselves, which can be the name of the variable next to it.
+local function names_are_found()
+  package.path = vim.fs.dirname(vim.fs.dirname(vim.fs.abspath(arg[0]))) .. "/stow/nvim/.config/nvim/lua/?.lua;" .. package.path
+  local find, ok = require("refactor").find_new_name, true
+  local function check(what, before, after, declared, is_call, row, col)
+    local r, c = find(before, after, declared, is_call)
+    local good = r == row and c == col
+    ok = ok and good
+    print(("%s  names: %s%s"):format(good and "ok  " or "FAIL", what, good and "" or (" (%s, %s)"):format(r, c)))
+  end
+  local fn = { "fn%s+([%w_]+)" }
+  check("a function named like the variable", { "let left = a + 1;", "}" }, { "let left = left(a);", "}", "", "fn left(a: i32) -> i32 {" }, fn, true, 0, 11)
+  check("a variable named like a field", { "foo(p.len());" }, { "let len = p.len();", "foo(len);" }, { "let%s+([%w_]+)" }, false, 0, 4)
+  check("nothing new", { "a" }, { "b" }, fn, true, nil, nil)
+  return ok
+end
+
 if arg[1] then os.exit(run(arg[1], tonumber(arg[2]) or 0, tonumber(arg[3]) or 1) == 0 and 0 or 1) end
 local jobs = {}
 for lang in vim.spairs(PROJECTS) do
@@ -310,7 +367,7 @@ for lang in vim.spairs(PROJECTS) do
     jobs[lang .. part] = vim.system({ vim.v.progpath, "-l", arg[0], lang, tostring(part), tostring(parts) }, { text = true })
   end
 end
-local failed = false
+local failed = not names_are_found()
 for _, job in vim.spairs(jobs) do
   local r = job:wait()
   io.write(r.stdout, r.stderr)

@@ -24,4 +24,12 @@ return {
       surround = true, -- ds cs ys yss gza gzp, S in visual mode, i( a" iq it
     },
   },
+  config = function(_, opts)
+    require("smart-motion").setup(opts)
+    -- Keys for visual mode ("v") also work in select mode, where a letter must replace what is selected: a snippet
+    -- field, or the new name after <Leader>lr or an extract. There, `b` jumped instead of typing a b.
+    for _, map in ipairs(vim.api.nvim_get_keymap "s") do
+      if map.lhs:sub(1, 1) ~= "<" then pcall(vim.keymap.del, "s", map.lhs) end
+    end
+  end,
 }

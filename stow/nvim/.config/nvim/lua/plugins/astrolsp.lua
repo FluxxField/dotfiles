@@ -43,6 +43,26 @@ return {
           desc = "Go to the source, not the types",
           cond = function(client) return client.name == "vtsls" end,
         },
+        -- Refactoring (lua/refactor.lua). The other two work on a selection.
+        ["<Leader>r"] = { desc = "Refactor", cond = "textDocument/codeAction" },
+        ["<Leader>ri"] = {
+          function() require("refactor").run "inline" end,
+          desc = "Inline this variable",
+          cond = "textDocument/codeAction",
+        },
+      },
+      v = { ["<Leader>r"] = { desc = "Refactor", cond = "textDocument/codeAction" } }, -- the name in the key menu
+      x = {
+        ["<Leader>rv"] = {
+          function() require("refactor").run "variable" end,
+          desc = "Extract to a variable, and name it",
+          cond = "textDocument/codeAction",
+        },
+        ["<Leader>rf"] = {
+          function() require("refactor").run "function" end,
+          desc = "Extract to a function, and name it",
+          cond = "textDocument/codeAction",
+        },
       },
     },
     ---@diagnostic disable: missing-fields
@@ -82,6 +102,10 @@ return {
         },
       },
       vtsls = {
+        -- After an extract, also one from <Leader>la, TypeScript asks for a name.
+        commands = {
+          ["editor.action.rename"] = function(command, ctx) require("refactor").on_vtsls_rename(command, ctx) end,
+        },
         -- use the TypeScript version of the project, not the one that comes with vtsls
         settings = { vtsls = { autoUseWorkspaceTsdk = true } },
         handlers = {
