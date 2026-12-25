@@ -129,6 +129,7 @@ zellij-altkeys/       source of the zellij plugin in stow/zellij/.config/zellij/
 | `scripts/copy-private.sh` | keys and private settings from another machine; never overwrites |
 | `scripts/doctor.sh` | what is missing on this machine |
 | `scripts/nvim-manager.sh use stable` (or `nightly`) | Neovim from GitHub, for Ubuntu |
+| `nvim -l tests/live_rename.lua` | test renaming while you type (`lua/live_rename.lua`) with the real language servers |
 | `scripts/nvim-subtree.sh` | keep the Neovim config in its own repo as well |
 | `scripts/adopt-existing.sh`, `merge-from-backup.sh` | take a machine's files into this repo |
 | `scripts/startup.sh` | update counts and fastfetch when zsh starts (`DOTFILES_STARTUP_*` in `env.sh`) |

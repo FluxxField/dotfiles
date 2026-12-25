@@ -27,6 +27,17 @@ return {
         gI = false, -- `gri` does the same
         gK = false, -- <Leader>lh does the same
         gD = false,
+        -- Rename while you type (lua/live_rename.lua). Editing a name where it is declared does it by itself.
+        ["<Leader>lr"] = {
+          function() require("live_rename").start() end,
+          desc = "Rename here and everywhere",
+          cond = "textDocument/rename",
+        },
+        ["<Leader>uR"] = {
+          function() require("live_rename").toggle() end,
+          desc = "Toggle renaming by editing a declaration",
+          cond = "textDocument/rename",
+        },
         ["<Leader>lg"] = {
           function() require("vtsls").commands.goto_source_definition() end,
           desc = "Go to the source, not the types",
