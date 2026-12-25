@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Remap RimWorld's keybinds so they sit on the same PHYSICAL keys under Workman.
+
+Why: hypr-steam-game-router hands games a QWERTY keymap so WASD lands where your
+fingers expect. That breaks typing into RimWorld's own search boxes. Remapping the
+GAME instead lets Workman stay live -- movement is positional AND typing is right.
+
+The map is derived from /usr/share/X11/xkb/symbols/us at runtime, so it cannot
+drift from the layout actually in use.
+
+IDEMPOTENCE is the whole design problem. Mods you install later write fresh
+QWERTY-assumed defaults into KeyPrefs.xml, so this must be safe to re-run -- but a
+naive second pass would remap W->D->H and destroy the bindings. So every change is
+recorded in a manifest and re-runs consult it:
+  * recorded and unchanged  -> already done, skip
+  * recorded but different  -> you rebound it in-game; treat that as the new
+                               original, remap it, update the record
+  * not recorded            -> new (mod or vanilla), remap and record
+
+Usage:
+    workman-remap-rimworld --dry-run
+    workman-remap-rimworld
+    workman-remap-rimworld --revert
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+KEYPREFS = os.path.expanduser(
+    "~/.config/unity3d/Ludeon Studios/RimWorld by Ludeon Studios/Config/KeyPrefs.xml")
+MANIFEST = os.path.expanduser("~/.local/share/workman-gameremap/rimworld.json")
+XKB = "/usr/share/X11/xkb/symbols/us"
+
+# Physical key identity, in xkb's row/column codes, spelled as the QWERTY letter
+# that sits there -- which is also the Unity KeyCode name RimWorld writes.
+PHYSICAL = {
+    "AD01": "Q", "AD02": "W", "AD03": "E", "AD04": "R", "AD05": "T",
+    "AD06": "Y", "AD07": "U", "AD08": "I", "AD09": "O", "AD10": "P",
+    "AC01": "A", "AC02": "S", "AC03": "D", "AC04": "F", "AC05": "G",
+    "AC06": "H", "AC07": "J", "AC08": "K", "AC09": "L", "AC10": "Semicolon",
+    "AB01": "Z", "AB02": "X", "AB03": "C", "AB04": "V", "AB05": "B",
+    "AB06": "N", "AB07": "M",
+}
+# xkb symbol name -> Unity KeyCode name, for the non-letter cases.
+SYMBOL_TO_UNITY = {"semicolon": "Semicolon"}
+
+BIND_RE = re.compile(r'^(\s*<keyBinding([AB])>)([^<]*)(</keyBinding[AB]>\s*)$')
+KEY_RE = re.compile(r'^\s*<key>([^<]*)</key>\s*$')
+
+
+def build_map():
+    """physical QWERTY name -> Unity KeyCode name that key emits under Workman."""
+    out, inside = {}, False
+    for line in open(XKB, encoding="utf-8", errors="replace"):
+        if 'xkb_symbols "workman"' in line:
+            inside = True
+            continue
+        if inside and line.startswith("};"):
+            break
+        if not inside:
+            continue
+        m = re.match(r'\s*key <(A[BDEC]\d\d)>\s*\{\s*\[\s*([a-z]+)', line)
+        if not m:
+            continue
+        code, sym = m.groups()
+        if code in PHYSICAL:
+            out[PHYSICAL[code]] = SYMBOL_TO_UNITY.get(sym, sym.upper())
+    return out
+
+
+def load_manifest():
+    try:
+        return json.load(open(MANIFEST))
+    except Exception:
+        return {}
+
+
+def save_manifest(m):
+    os.makedirs(os.path.dirname(MANIFEST), exist_ok=True)
+    json.dump(m, open(MANIFEST, "w"), indent=2, sort_keys=True)
+
+
+def rimworld_running():
+    return subprocess.run(["pgrep", "-x", "RimWorldLinux"],
+                          capture_output=True).returncode == 0
+
+
+def main():
+    dry = "--dry-run" in sys.argv
+    revert = "--revert" in sys.argv
+
+    if not os.path.exists(KEYPREFS):
+        sys.exit(f"not found: {KEYPREFS}")
+    if rimworld_running() and not dry:
+        sys.exit("RimWorld is running -- it rewrites KeyPrefs.xml on exit, so the "
+                 "edit would be discarded. Quit it first.")
+
+    kmap = build_map()
+    manifest = load_manifest()
+    text = open(KEYPREFS, encoding="utf-8-sig").read()
+    bom = open(KEYPREFS, "rb").read(3) == b"\xef\xbb\xbf"
+    lines = text.split("\n")
+
+    changes, skipped, cur = [], 0, None
+    for i, line in enumerate(lines):
+        km = KEY_RE.match(line)
+        if km:
+            cur = km.group(1)
+            continue
+        bm = BIND_RE.match(line)
+        if not bm or cur is None:
+            continue
+        head, slot, val, tail = bm.groups()
+        ident = f"{cur}.{slot}"
+
+        if revert:
+            rec = manifest.get(ident)
+            if rec and val == rec["to"]:
+                lines[i] = f"{head}{rec['from']}{tail}"
+                changes.append((ident, val, rec["from"]))
+            continue
+
+        if val in ("", "None") or val not in kmap:
+            continue
+        new = kmap[val]
+        if new == val:
+            continue                      # Q A S G Z X do not move
+        rec = manifest.get(ident)
+        if rec and val == rec["to"]:
+            skipped += 1                  # already remapped on an earlier run
+            continue
+        # Either brand new, or you rebound it in-game since last run: in both
+        # cases the CURRENT value is the truth to remap from.
+        lines[i] = f"{head}{new}{tail}"
+        manifest[ident] = {"from": val, "to": new}
+        changes.append((ident, val, new))
+
+    verb = "revert" if revert else "remap"
+    if not changes:
+        print(f"nothing to {verb}" + (f" ({skipped} already remapped)" if skipped else ""))
+        return
+    for ident, old, new in changes:
+        print(f"  {ident:<45} {old:>10} -> {new}")
+    print(f"\n{len(changes)} to {verb}" + (f", {skipped} already done" if skipped else ""))
+
+    if dry:
+        print("(dry run -- nothing written)")
+        return
+
+    bak = f"{KEYPREFS}.bak.{time.strftime('%Y%m%d-%H%M%S')}"
+    shutil.copy2(KEYPREFS, bak)
+    out = "\n".join(lines)
+    with open(KEYPREFS, "w", encoding="utf-8-sig" if bom else "utf-8") as f:
+        f.write(out)
+    if revert:
+        for ident, _, _ in changes:
+            manifest.pop(ident, None)
+    save_manifest(manifest)
+    print(f"\nwrote  {KEYPREFS}\nbackup {bak}\nmanifest {MANIFEST}")
+
+
+if __name__ == "__main__":
+    main()

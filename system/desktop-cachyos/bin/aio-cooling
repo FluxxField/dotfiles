@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+#
+# Sets the AIO pump and radiator fans to something useful. Needs root.
+#
+# The Kraken ships with a flat 30% duty and nothing on Linux ever changes it —
+# the curve normally comes from NZXT's Windows software. The symptom is a CPU at
+# 90C while the coolant sits at 34C: a 56 degree gap means the heat is not
+# getting into the loop or out of the radiator, and no amount of scheduling
+# politeness on the software side will touch it.
+#
+# Usage:
+#   sudo tools/cooling.sh            # pump 85%, fans 75%
+#   sudo tools/cooling.sh 100 100    # everything flat out
+#   sudo tools/cooling.sh --restore  # back to the firmware default
+#   sudo tools/cooling.sh --install  # apply it on every boot from now on
+#
+# Without `--install` this lasts until the next reboot, after which the cooler
+# goes back to idling and the CPU sits in the seventies doing nothing.
+
+set -euo pipefail
+
+find_hwmon() {
+  for dir in /sys/class/hwmon/hwmon*; do
+    [[ "$(cat "$dir/name" 2>/dev/null)" == "$1" ]] && { echo "$dir"; return; }
+  done
+}
+
+# Found by name rather than number: hwmon numbering is assigned in probe order
+# and moves between boots.
+if [[ "${1:-}" == "--install" ]]; then
+  # A unit rather than a udev rule: the driver has to be bound and the device
+  # settled before the writes take, and `After=` says that plainly.
+  cat > /etc/systemd/system/aio-curve.service <<UNIT
+[Unit]
+Description=Set the Kraken pump and fans to something useful
+After=multi-user.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=$(readlink -f "$0") ${2:-85} ${3:-75}
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  systemctl daemon-reload
+  systemctl enable --now aio-curve.service
+  echo "installed; it will run on every boot. remove with:"
+  echo "  sudo systemctl disable --now aio-curve.service"
+  exit 0
+fi
+
+COOLER=$(find_hwmon z53)
+CPU=$(find_hwmon k10temp)
+
+if [[ -z "$COOLER" ]]; then
+  echo "no z53 cooler found; is nzxt_kraken3 loaded?" >&2
+  exit 1
+fi
+
+duty() { echo $(( $1 * 255 / 100 )); }
+report() {
+  printf '  pump %5s rpm   fans %5s rpm   coolant %2sC   cpu %2sC\n' \
+    "$(cat "$COOLER/fan1_input")" "$(cat "$COOLER/fan2_input")" \
+    "$(( $(cat "$COOLER/temp1_input") / 1000 ))" \
+    "$([[ -n "$CPU" ]] && echo $(( $(cat "$CPU/temp1_input") / 1000 )) || echo '??')"
+}
+
+echo "before:"; report
+
+if [[ "${1:-}" == "--restore" ]]; then
+  # Zero hands control back to the cooler's own firmware.
+  echo 0 > "$COOLER/pwm1_enable"
+  echo 0 > "$COOLER/pwm2_enable"
+  echo "handed back to the firmware default."
+  sleep 5
+  echo "after:"; report
+  exit 0
+fi
+
+PUMP=${1:-85}
+FANS=${2:-75}
+
+# 1 means the pwm value is used as written, rather than the firmware's curve.
+echo 1 > "$COOLER/pwm1_enable"
+echo 1 > "$COOLER/pwm2_enable"
+echo "$(duty "$PUMP")" > "$COOLER/pwm1"
+echo "$(duty "$FANS")" > "$COOLER/pwm2"
+
+echo "set pump ${PUMP}%, fans ${FANS}%; waiting for them to spin up"
+sleep 8
+echo "after:"; report

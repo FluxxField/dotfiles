@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+"""Remap a game's keybinds onto the same PHYSICAL keys under the Workman layout.
+
+hypr-steam-game-router normally hands games a QWERTY keymap so WASD lands where
+your fingers expect. That breaks typing into the game's own search/chat boxes.
+Remapping the GAME instead lets Workman stay live: movement stays positional AND
+typing is correct, with no toggle.
+
+The map is read from /usr/share/X11/xkb/symbols/us at runtime so it cannot drift
+from the layout in use. It is a bijection over the 27 physical keys, so remapping
+can never introduce a new binding collision.
+
+IDEMPOTENCE is the whole design problem. Mods and game updates write fresh
+QWERTY-assumed defaults, so this must be re-runnable -- but a naive second pass
+would map W->D->H and destroy the bindings. Every change is recorded in a
+manifest, and re-runs consult it:
+    recorded and unchanged -> already done, skip
+    recorded but different -> you rebound it in-game; remap from the NEW value
+    not recorded           -> new binding, remap and record
+
+Usage:
+    workman-remap <rimworld|factorio|all> [--dry-run] [--revert]
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+XKB = "/usr/share/X11/xkb/symbols/us"
+STATE = os.path.expanduser("~/.local/share/workman-gameremap")
+
+# Physical key identity in xkb row/column codes, named by the QWERTY letter that
+# sits there. That name is also what both games write in their configs.
+PHYSICAL = {
+    "AD01": "Q", "AD02": "W", "AD03": "E", "AD04": "R", "AD05": "T",
+    "AD06": "Y", "AD07": "U", "AD08": "I", "AD09": "O", "AD10": "P",
+    "AC01": "A", "AC02": "S", "AC03": "D", "AC04": "F", "AC05": "G",
+    "AC06": "H", "AC07": "J", "AC08": "K", "AC09": "L", "AC10": "SEMICOLON",
+    "AB01": "Z", "AB02": "X", "AB03": "C", "AB04": "V", "AB05": "B",
+    "AB06": "N", "AB07": "M",
+}
+
+
+def build_map():
+    """physical QWERTY name -> symbol that key emits under Workman (UPPER)."""
+    out, inside = {}, False
+    for line in open(XKB, encoding="utf-8", errors="replace"):
+        if 'xkb_symbols "workman"' in line:
+            inside = True
+            continue
+        if inside and line.startswith("};"):
+            break
+        if not inside:
+            continue
+        m = re.match(r'\s*key <(A[BDEC]\d\d)>\s*\{\s*\[\s*([a-z]+)', line)
+        if m and m.group(1) in PHYSICAL:
+            out[PHYSICAL[m.group(1)]] = m.group(2).upper()
+    return out
+
+
+def running(procname):
+    return subprocess.run(["pgrep", "-x", procname],
+                          capture_output=True).returncode == 0
+
+
+# --- per-game config handling ------------------------------------------------
+
+RIMWORLD_XML = os.path.expanduser(
+    "~/.config/unity3d/Ludeon Studios/RimWorld by Ludeon Studios/Config/KeyPrefs.xml")
+FACTORIO_INI = os.path.expanduser("~/.factorio/config/config.ini")
+
+RW_KEY = re.compile(r'^\s*<key>([^<]*)</key>\s*$')
+RW_BIND = re.compile(r'^(\s*<keyBinding([AB])>)([^<]*)(</keyBinding[AB]>\s*)$')
+# Factorio: "; name=VALUE" when at default, "name=VALUE" once explicitly set.
+FA_CTL = re.compile(r'^(;\s*)?([a-z0-9-]+)=(.*)$')
+
+
+def rimworld_edit(lines, kmap, manifest, revert):
+    """Unity KeyCode names, one per <keyBindingA|B> element."""
+    changes, skipped, cur = [], 0, None
+    for i, line in enumerate(lines):
+        km = RW_KEY.match(line)
+        if km:
+            cur = km.group(1)
+            continue
+        bm = RW_BIND.match(line)
+        if not bm or cur is None:
+            continue
+        head, slot, val, tail = bm.groups()
+        ident = f"{cur}.{slot}"
+        if revert:
+            rec = manifest.get(ident)
+            if rec and val == rec["to"]:
+                lines[i] = f"{head}{rec['from']}{tail}"
+                changes.append((ident, val, rec["from"]))
+            continue
+        key = val.upper()
+        if val in ("", "None") or key not in kmap or kmap[key] == key:
+            continue
+        new = kmap[key].capitalize() if key == "SEMICOLON" else kmap[key]
+        rec = manifest.get(ident)
+        if rec and val == rec["to"]:
+            skipped += 1
+            continue
+        lines[i] = f"{head}{new}{tail}"
+        manifest[ident] = {"from": val, "to": new}
+        changes.append((ident, val, new))
+    return changes, skipped
+
+
+def factorio_edit(lines, kmap, manifest, revert):
+    """INI. Values are '+'-joined tokens; only bare single letters are remapped,
+    so ALT/CONTROL/SHIFT, mouse-*, controller-*, F-keys and KP_* pass through.
+    Controller bindings are skipped outright -- a gamepad has no layout."""
+    changes, skipped = [], 0
+    inside = False
+    for i, line in enumerate(lines):
+        if line.startswith("["):
+            inside = line.strip() == "[controls]"
+            continue
+        if not inside:
+            continue
+        m = FA_CTL.match(line.rstrip("\n"))
+        if not m:
+            continue
+        commented, name, val = m.groups()
+        if not val or "controller" in name:
+            continue
+        toks = [t.strip() for t in val.split("+")]
+        if revert:
+            rec = manifest.get(name)
+            if rec and val.strip() == rec["to"]:
+                lines[i] = f"; {name}={rec['from']}"
+                changes.append((name, val.strip(), rec["from"]))
+            continue
+        new_toks = [kmap.get(t, t) if re.fullmatch(r"[A-Z]", t) else t for t in toks]
+        new = " + ".join(new_toks)
+        if new == val.strip():
+            continue
+        rec = manifest.get(name)
+        if rec and val.strip() == rec["to"]:
+            skipped += 1
+            continue
+        # Writing it uncommented is what makes Factorio treat it as explicit
+        # rather than falling back to the built-in default.
+        lines[i] = f"{name}={new}"
+        manifest[name] = {"from": val.strip(), "to": new}
+        changes.append((name, val.strip(), new))
+    return changes, skipped
+
+
+GAMES = {
+    "rimworld": dict(path=RIMWORLD_XML, proc="RimWorldLinux", enc="utf-8-sig",
+                     edit=rimworld_edit, label="RimWorld"),
+    # scancode=True means DO NOT REMAP -- the game binds by physical key position,
+    # so Workman never displaces its keys and rewriting the config would MOVE them.
+    # Factorio verified 2026-09-04 from its own serialized defaults: 20 unshifted
+    # mnemonics (rotate=R, flip-horizontal=H, give-copper-wire=ALT+C) that would
+    # read E/D/ALT+V had they gone through the Workman map. Its only shifted family
+    # is the keysym-bound clipboard (copy=CONTROL+V), and that is already CORRECT --
+    # Ctrl+C fires on whichever physical key emits C. The handler is kept so the
+    # --force path stays testable and the reasoning stays next to the code.
+    "factorio": dict(path=FACTORIO_INI, proc="factorio", enc="utf-8",
+                     edit=factorio_edit, label="Factorio", scancode=True),
+}
+
+
+def do_game(name, dry, revert, force=False):
+    g = GAMES[name]
+    if g.get("scancode") and not force:
+        print(f"[{g['label']}] SKIPPED: binds by scancode (physical position), so "
+              f"Workman does not displace its keys and remapping would move them "
+              f"off WASD. Override with --force only if that is proven wrong.")
+        return
+    if not os.path.exists(g["path"]):
+        print(f"[{g['label']}] config not found: {g['path']}")
+        return
+    if running(g["proc"]) and not dry:
+        print(f"[{g['label']}] RUNNING -- it rewrites its config on exit, so the "
+              f"edit would be discarded. Skipped.")
+        return
+
+    mpath = os.path.join(STATE, f"{name}.json")
+    try:
+        manifest = json.load(open(mpath))
+    except Exception:
+        manifest = {}
+
+    text = open(g["path"], encoding=g["enc"]).read()
+    lines = text.split("\n")
+    changes, skipped = g["edit"](lines, build_map(), manifest, revert)
+
+    verb = "revert" if revert else "remap"
+    if not changes:
+        print(f"[{g['label']}] nothing to {verb}"
+              + (f" ({skipped} already remapped)" if skipped else ""))
+        return
+    print(f"[{g['label']}]")
+    for ident, old, new in changes:
+        print(f"  {ident:<42} {old:>22} -> {new}")
+    print(f"  {len(changes)} to {verb}" + (f", {skipped} already done" if skipped else ""))
+    if dry:
+        return
+
+    bak = f"{g['path']}.bak.{time.strftime('%Y%m%d-%H%M%S')}"
+    shutil.copy2(g["path"], bak)
+    open(g["path"], "w", encoding=g["enc"]).write("\n".join(lines))
+    if revert:
+        for ident, _, _ in changes:
+            manifest.pop(ident, None)
+    os.makedirs(STATE, exist_ok=True)
+    json.dump(manifest, open(mpath, "w"), indent=2, sort_keys=True)
+    print(f"  wrote {g['path']}\n  backup {bak}")
+
+
+def main():
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    dry = "--dry-run" in sys.argv
+    revert = "--revert" in sys.argv
+    force = "--force" in sys.argv
+    if not args or args[0] not in list(GAMES) + ["all"]:
+        sys.exit(f"usage: workman-remap <{'|'.join(GAMES)}|all> [--dry-run] [--revert] [--force]")
+    for name in (list(GAMES) if args[0] == "all" else [args[0]]):
+        do_game(name, dry, revert, force)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,50 @@
+#!/bin/sh
+# Mount the Windows drives read-only, by UUID.
+#
+# NVMe device names (/dev/nvme0n1 etc) are assigned in PCIe enumeration order and
+# change between boots on this machine. UUIDs are tied to the filesystem, so they
+# are stable. Never use /dev/nvmeXn1pY in a script.
+#
+#   mount-windows          mount both, read-only
+#   mount-windows umount   unmount both
+#   mount-windows status   show what is mounted
+
+WIN_UUID=00A08DB9A08DB626        # Samsung 980 PRO, Windows 11 C:
+DATA_UUID=2CF44595F44561E6       # Samsung 980 PRO, "New Volume": games + keenan-backup
+
+WIN_MNT=/mnt/win
+DATA_MNT=/mnt/data
+
+status() {
+    for m in "$WIN_MNT" "$DATA_MNT"; do
+        if mountpoint -q "$m"; then
+            printf '  %-10s mounted  (%s)\n' "$m" "$(findmnt -no SOURCE "$m")"
+        else
+            printf '  %-10s not mounted\n' "$m"
+        fi
+    done
+}
+
+case "$1" in
+    umount|unmount)
+        sudo umount "$WIN_MNT" 2>/dev/null
+        sudo umount "$DATA_MNT" 2>/dev/null
+        status
+        ;;
+    status)
+        status
+        ;;
+    *)
+        sudo mkdir -p "$WIN_MNT" "$DATA_MNT" || exit 1
+
+        mountpoint -q "$WIN_MNT" ||
+            sudo mount -t ntfs3 -o ro "UUID=$WIN_UUID" "$WIN_MNT" ||
+            echo "  failed to mount $WIN_MNT (Fast Startup? BitLocker?)" >&2
+
+        mountpoint -q "$DATA_MNT" ||
+            sudo mount -t ntfs3 -o ro "UUID=$DATA_UUID" "$DATA_MNT" ||
+            echo "  failed to mount $DATA_MNT" >&2
+
+        status
+        ;;
+esac

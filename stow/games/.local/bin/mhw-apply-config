@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Wait for MHW to exit, then apply config changes.
+#
+# MHW rewrites graphics_option.ini and config.ini from memory when it exits, so
+# any edit made while it runs is silently discarded. This waits for the process
+# to disappear, lets the game finish flushing, then edits and verifies.
+
+set -u
+G="$HOME/.local/share/Steam/steamapps/common/Monster Hunter World"
+GO="$G/graphics_option.ini"
+CI="$G/config.ini"
+LOG="$HOME/.local/share/mhw-apply-config.log"
+STAMP=$(date +%Y%m%d-%H%M%S)
+
+log() { echo "[$(date +%H:%M:%S)] $*" | tee -a "$LOG"; }
+
+log "waiting for MonsterHunterWorld.exe to exit ..."
+# bracket the pattern so pgrep cannot match this script's own command line
+for _ in $(seq 1 720); do
+  pgrep -f 'MonsterHunterWorld[.]exe' >/dev/null || break
+  sleep 5
+done
+
+if pgrep -f 'MonsterHunterWorld[.]exe' >/dev/null; then
+  log "TIMEOUT: game still running after 60 min, no changes made"
+  exit 1
+fi
+
+log "game exited; waiting 10s for config flush"
+sleep 10
+
+cp -a "$GO" "$GO.bak.$STAMP" && log "backup: $(basename "$GO").bak.$STAMP"
+cp -a "$CI" "$CI.bak.$STAMP" && log "backup: $(basename "$CI").bak.$STAMP"
+
+# Aspect Ratio -> 21:9
+sed -i 's/^Aspect Ratio=.*/Aspect Ratio=21:9/' "$GO"
+# DX12 on in both files (they currently disagree)
+sed -i 's/^DirectX12Enable=.*/DirectX12Enable=On/' "$GO"
+sed -i 's/^EnableDX12=.*/EnableDX12=ON/' "$CI"
+
+log "--- result ---"
+log "graphics_option.ini: $(grep -E '^(Aspect Ratio|Resolution|DirectX12Enable|NVIDIA DLSS)=' "$GO" | tr '\n' ' ')"
+log "config.ini        : $(grep -E '^EnableDX12=' "$CI")"
+log "done"

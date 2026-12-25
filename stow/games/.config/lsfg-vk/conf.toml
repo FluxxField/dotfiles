@@ -1,0 +1,111 @@
+version = 2
+
+################################################################################
+# lsfg-vk 2.x -- Lossless Scaling frame generation
+# Box: 5950X / RTX 2080 Ti / Odyssey G9 at 5120x1440@240, Hyprland (Wayland)
+#
+# Migrated 2026-10-14 from the 1.x format ([[game]] / exe), which 2.0 rejects
+# wholesale ("Unknown key in configuration: game") -- so from the 2026-10-07
+# upgrade until this rewrite, NO game got frame generation. Old file kept as
+# conf.toml.bak.20261014-v1. Check any edit with `lsfg-vk-cli validate -p`.
+#
+# `active_in` names the process. 2.0 can identify a Proton game by its WINE
+# executable (the real .exe), which the 1.x layer could not -- 1.x only saw
+# /proc/self/comm, truncated to 15 chars, hence the old LSFG_PROCESS hack for
+# Windrose and Palworld. `LSFGVK_PROFILE=<profile name>` in launch options
+# forces a profile outright if a name ever fails to match.
+#
+# The layer is GLOBAL (disable with DISABLE_LSFGVK=1), so it loads into every
+# Vulkan app but does nothing unless a profile matches.
+#
+# Tuning for THIS machine: 5120x1440 is 7.4 megapixels and the flow pass runs on
+# the same GPU as the game. performance_mode + flow_scale 0.75 buy back most of
+# that cost; the quality difference is far less visible at this resolution than
+# the frametime difference. multiplier 2 from a solid 90-120 base lands inside
+# the VRR window without inventing 3 frames out of every 4.
+################################################################################
+
+[global]
+log_level = "info"
+log_file = "/tmp/lsfg-vk-bl3.log"
+# lsfg-vk.dll is auto-detected under steamapps/common/Lossless Scaling/. It only
+# exists on the Lossless Scaling Steam beta branch "lsfg-vk" -- Lossless.dll is
+# the 1.x file and lacks the shaders 2.x needs.
+# log_file is read at game LAUNCH only (not hot-reloaded). Proves a profile
+# matched: look for "Using profile with name".
+
+# --- GPU-bound titles: the ones frame gen is actually for ---------------------
+
+[[profile]]
+name = "Horizon Zero Dawn"
+active_in = "HorizonZeroDawn.exe"
+multiplier = 2
+flow_scale = 0.75
+performance_mode = true
+
+[[profile]]
+name = "Palworld"
+active_in = "Palworld-Win64-Shipping.exe"
+multiplier = 2
+flow_scale = 0.75
+performance_mode = true
+
+[[profile]]
+name = "Warhammer 3"
+active_in = "Warhammer3.exe"
+multiplier = 2
+flow_scale = 0.75
+performance_mode = true
+
+[[profile]]
+# Added 2026-10-14. Heavy UE4 shooter at 7.4 MP on a 2080 Ti. Frame gen adds
+# input latency, which a shooter feels more than an RTS -- delete this block if
+# aiming feels mushy.
+name = "Borderlands 3"
+active_in = "Borderlands3.exe"
+multiplier = 2
+flow_scale = 0.75
+performance_mode = true
+
+[[profile]]
+# Measured 2026-09-04 at 5120x1440, DLSS Performance: a flat 41.8fps mean, zero
+# frames over 50ms -- the frametime stability interpolation needs. The heavy
+# jungle area is CPU-bound (CPU ~99%, GPU 63%), so generated frames spend the
+# resource that is NOT the bottleneck.
+name = "Windrose"
+active_in = "Windrose-Win64-Shipping.exe"
+multiplier = 2
+flow_scale = 0.75
+performance_mode = true
+# Pacing fix. 1.x needed `experimental_present_mode = "fifo"`: without it 48% of
+# presented frames arrived under 2ms (the generated frame went out back-to-back
+# with the real one), so fps rose 41.8 -> 62.3 while cadence stayed lumpy. 2.x
+# paces to the refresh cycle by default ("vsync"; the other value is "none");
+# pinned here so a future default change cannot silently undo it. Not yet
+# re-measured in Windrose under 2.x.
+pacing_mode = "vsync"
+
+[[profile]]
+# Added 2026-12-19. PathOfExileSteam.exe is the real game (85 MB); the
+# _x64Steam.exe is a small stub, listed too in case Steam starts that one.
+# Big juiced maps in PoE2 are often CPU-bound, the same case as Windrose:
+# generated frames spend the GPU time the CPU leaves idle. Frame gen does NOT
+# fix hitches; it smooths a steady base frame rate. If combat feels laggy,
+# delete this block.
+name = "Path of Exile 2"
+active_in = ["PathOfExileSteam.exe", "PathOfExile_x64Steam.exe"]
+multiplier = 2
+flow_scale = 0.75
+performance_mode = true
+
+# --- deliberately NOT configured ----------------------------------------------
+# Factorio and RimWorld are 2D and CPU-bound; Grim Dawn and PAYDAY 2 already run
+# far past 240fps. Frame gen would cost GPU time and add latency for nothing.
+
+# --- test profile -------------------------------------------------------------
+# `vkcube` proves the layer + DLL work without launching a game.
+[[profile]]
+name = "vkcube test"
+active_in = "vkcube"
+multiplier = 4
+performance_mode = true

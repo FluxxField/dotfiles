@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Delete Claude Code scratch folders of sessions that are over, one WHOLE session at a time.
+
+A session's folder goes only when ALL of these hold:
+  - no lease for it on this host was refreshed in the last 15 minutes (it is not running),
+  - its transcript has not changed for DAYS days (nobody is using the conversation),
+  - nothing inside the folder was modified for DAYS days.
+Never ages individual files: on 2026-12-03 a per-file tmpfiles rule deleted days-old
+working files out of live, weeks-long sessions.
+
+Clean exits are handled at once by ~/.claude-shared/hooks/session-end-scratch-cleanup.sh;
+this catches sessions that were killed (oomd, crashes) and never resumed.
+
+Usage: claude-scratch-sweep [--apply] [--days N]   (dry run by default)
+Run daily by the user unit claude-scratch-sweep.timer with --apply.
+"""
+import glob, hashlib, os, shutil, socket, sys, time
+
+apply = "--apply" in sys.argv
+days = 7
+if "--days" in sys.argv:
+    days = float(sys.argv[sys.argv.index("--days") + 1])
+now = time.time()
+cutoff = now - days * 86400
+host = socket.gethostname()
+uid = os.getuid()
+home = os.path.expanduser("~")
+
+def h12(sid):
+    d = hashlib.sha256(sid.lower().encode()).digest()
+    return str(int.from_bytes(d[:8], "big") % 10**12).zfill(12)
+
+# session id -> (newest transcript mtime, running here?)
+sessions = {}
+for f in glob.glob(f"{home}/.claude-accounts/*/projects/*/*.jsonl"):
+    sid = os.path.basename(f)[:-6]
+    if len(sid) != 36:
+        continue
+    tx = os.path.getmtime(f)
+    live = False
+    lease = f[:-6] + ".lease.json"
+    try:
+        if now - os.path.getmtime(lease) < 900:
+            live = host in open(lease).read()
+    except OSError:
+        pass
+    old_tx, old_live = sessions.get(sid, (0, False))
+    sessions[sid] = (max(tx, old_tx), live or old_live)
+by_hash = {h12(s): s for s in sessions}
+
+def newest(path):
+    m = os.lstat(path).st_mtime
+    for root, dirs, files in os.walk(path):
+        for n in dirs + files:
+            try:
+                m = max(m, os.lstat(os.path.join(root, n)).st_mtime)
+            except OSError:
+                pass
+    return m
+
+def size_mb(path):
+    t = 0
+    for root, _, files in os.walk(path):
+        for n in files:
+            try:
+                t += os.lstat(os.path.join(root, n)).st_size
+            except OSError:
+                pass
+    return t / 2**20
+
+bases = {"/tmp", os.environ.get("CLAUDE_CODE_TMPDIR", "")} - {""}
+freed = kept = 0
+for base in sorted(bases):
+    root = f"{base}/claude-{uid}"
+    cands = [(d, by_hash.get(os.path.basename(d))) for d in glob.glob(f"{root}/s/*")]
+    cands += [(d, os.path.basename(d)) for d in glob.glob(f"{root}/-*/*")]
+    for d, sid in cands:
+        if not os.path.isdir(d) or os.path.islink(d):
+            continue
+        tx, live = sessions.get(sid, (0, False)) if sid else (0, False)
+        why = ("running" if live else
+               "conversation used recently" if tx > cutoff else
+               "files touched recently" if newest(d) > cutoff else None)
+        if why:
+            kept += 1
+            continue
+        mb = size_mb(d)
+        freed += mb
+        print(f"{'removing' if apply else 'would remove'} {mb:8.0f}M {d} ({sid or 'unknown session'})")
+        if apply:
+            shutil.rmtree(d, ignore_errors=True)
+print(f"{'freed' if apply else 'would free'} {freed:.0f}M; kept {kept} folders of active sessions")

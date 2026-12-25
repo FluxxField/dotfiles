@@ -1,0 +1,22 @@
+[Unit]
+# Routes Steam-launched games to the `gaming` workspace by inspecting the process
+# environment (SteamGameId) instead of the window class, so NATIVE Linux builds
+# (factorio, RimWorldLinux, ...) are caught too -- they never get a steam_app_*
+# class, so the windowrules.lua match cannot see them.
+Description=Route Steam games to the Hyprland gaming workspace
+# Started by ~/.config/hypr/config/autostart.lua (after it imports the Hyprland env
+# into systemd), NOT by graphical-session.target: SDDM's plain "Hyprland" session
+# never activates that target, so a Requisite on it left the router dead after
+# every login there (found 2026-10-08). Works under the uwsm session too.
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/hypr-steam-game-router
+Restart=on-failure
+RestartSec=2
+# Hyprland restarts change the instance signature and close the old socket; the
+# script exits 0 on close, and the unit is restarted with the session.
+SyslogIdentifier=hypr-steam-router
+
+[Install]
+WantedBy=graphical-session.target

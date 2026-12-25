@@ -1,0 +1,11 @@
+[Unit]
+Description=Set the Kraken pump and fans to something useful
+After=multi-user.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/aio-cooling 85 75
+
+[Install]
+WantedBy=multi-user.target

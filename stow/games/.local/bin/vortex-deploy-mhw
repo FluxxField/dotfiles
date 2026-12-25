@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""
+Deploy Vortex-staged mods into Monster Hunter World.
+
+Vortex's own deploy step is broken under Wine on this box: it writes 0-byte files
+whose names have a literal '?' appended (an illegal Windows filename character), so
+the game loads nothing and hangs. Downloading and unpacking into staging works fine,
+so this script does only the final step -- read Vortex's deployment manifests and
+copy the real staged files to the paths those manifests already record.
+
+Usage:
+    vortex-deploy-mhw            # deploy
+    vortex-deploy-mhw --dry-run  # show what would happen
+    vortex-deploy-mhw --clean    # only remove the broken 0-byte '?' files
+"""
+import json
+import os
+import shutil
+import sys
+
+HOME = os.path.expanduser("~")
+GAME = os.path.join(HOME, ".local/share/Steam/steamapps/common/Monster Hunter World")
+STAGING = os.path.join(
+    HOME,
+    ".local/share/wineprefixes/vortex/drive_c/users",
+    os.environ.get("USER", "keenan"),
+    "AppData/Roaming/Vortex/monsterhunterworld/mods",
+)
+
+DRY = "--dry-run" in sys.argv
+CLEAN_ONLY = "--clean" in sys.argv
+
+
+def win_to_linux(p):
+    """Z:\\home\\keenan\\... -> /home/keenan/..."""
+    p = p.replace("\\", "/")
+    if len(p) > 2 and p[1] == ":":
+        drive, rest = p[0].upper(), p[2:]
+        if drive == "Z":
+            return rest
+        raise SystemExit(f"unexpected drive letter in manifest target: {p}")
+    return p
+
+
+def remove_broken():
+    """Delete the 0-byte files Vortex's broken deploy leaves behind."""
+    removed = 0
+    for root, _dirs, files in os.walk(GAME):
+        for name in files:
+            path = os.path.join(root, name)
+            if name.endswith("?") and os.path.getsize(path) == 0:
+                print(f"  rm  {os.path.relpath(path, GAME)}")
+                if not DRY:
+                    os.remove(path)
+                removed += 1
+    return removed
+
+
+def find_manifests():
+    out = []
+    for root, _dirs, files in os.walk(GAME):
+        for name in files:
+            if name.startswith("vortex.deployment") and name.endswith(".json"):
+                out.append(os.path.join(root, name))
+    return sorted(out)
+
+
+def deploy():
+    copied = missing = 0
+    for man in find_manifests():
+        data = json.load(open(man, encoding="utf-8"))
+        target = win_to_linux(data.get("targetPath", ""))
+        entries = data.get("files", [])
+        print(f"\n== {os.path.relpath(man, GAME)}")
+        print(f"   target: {target}")
+        print(f"   files : {len(entries)}")
+        for ent in entries:
+            rel = ent["relPath"].replace("\\", "/")
+            src = os.path.join(STAGING, ent["source"], rel)
+            dst = os.path.join(target, rel)
+            if not os.path.isfile(src):
+                print(f"   MISSING SOURCE  {ent['source']}/{rel}")
+                missing += 1
+                continue
+            if not DRY:
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copy2(src, dst)
+            copied += 1
+    return copied, missing
+
+
+def main():
+    if not os.path.isdir(GAME):
+        raise SystemExit(f"game dir not found: {GAME}")
+    if not os.path.isdir(STAGING):
+        raise SystemExit(f"staging dir not found: {STAGING}")
+
+    print("=== removing broken 0-byte '?' files ===")
+    n = remove_broken()
+    print(f"  {n} removed")
+    if CLEAN_ONLY:
+        return
+
+    copied, missing = deploy()
+    print(f"\n=== {copied} files deployed, {missing} missing sources"
+          f"{' (DRY RUN, nothing written)' if DRY else ''} ===")
+
+
+if __name__ == "__main__":
+    main()

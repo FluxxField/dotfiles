@@ -1,0 +1,16 @@
+// Age of the Ring (BFME2) camera layout. QWERTY, but W/A/S/D send the arrow keys
+// so they scroll the camera (arrow scrolling is hard-coded in the engine).
+// Caps Lock takes over "a" so attack-move (A) and the A button hotkeys still work.
+// Applied only while the game is focused, by ~/.local/bin/hypr-steam-game-router.
+// Wine maps keys per physical key, not per shift level, so a held-modifier layer
+// would not work here: the displaced letters have to live on other physical keys.
+default partial alphanumeric_keys
+xkb_symbols "basic" {
+    include "us(basic)"
+    name[Group1] = "English (AotR WASD camera)";
+    key <AD02> { type = "ONE_LEVEL", [ Up ] };
+    key <AC01> { type = "ONE_LEVEL", [ Left ] };
+    key <AC02> { type = "ONE_LEVEL", [ Down ] };
+    key <AC03> { type = "ONE_LEVEL", [ Right ] };
+    replace key <CAPS> { type = "ALPHABETIC", [ a, A ] };
+};

@@ -1,0 +1,491 @@
+#!/usr/bin/env python3
+"""Route every Steam-launched game to the `gaming` workspace.
+
+Why this exists: the window rules in ~/.config/hypr/config/windowrules.lua match
+`^(steam_app.*|gamescope)$`. That class is only set when Steam WRAPS the game --
+i.e. Proton titles. A game shipping a NATIVE Linux build is exec'd directly, so it
+keeps its own class ("factorio", "RimWorldLinux", ...) and no rule matches it. It
+then opens on whatever workspace Steam happened to be on, and SUPER+4 lands on an
+empty `gaming` workspace. Adding one class rule per native game is whack-a-mole.
+
+The reliable discriminator is not the window class but the process environment:
+Steam stamps SteamGameId / SteamAppId on every game it launches, native or Proton.
+Verified 2026-09-02: factorio (native) carried SteamGameId=427520 while the Steam
+client itself, firefox and kitty carried none.
+
+Moving a window between workspaces DROPS its fullscreen state (observed 2026-09-02:
+factorio went from fullscreen=2 at 5120x1440 to tiled at 1726x1385 purely from the
+move). So after moving we restore fullscreen, which is what makes a game fill the
+ultrawide instead of landing in a tile.
+
+We only apply fullscreen when the window is not already in it. The dispatcher
+toggles, so calling it unconditionally would UN-fullscreen a game that set its own.
+
+Every game is driven to fullscreen, RimWorld included, by explicit choice. See the
+NO_FULLSCREEN note below for the one known case where that has misbehaved before and
+how to back it out.
+"""
+import atexit
+import json
+import os
+import select
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+GAMING_WS = "name:gaming"
+# A game can be launched behind a wrapper (launcher script, runtime shim), so the
+# window's own pid may not be the process Steam stamped. Walk a few parents up.
+MAX_ANCESTRY = 6
+# Hyprland's reported fullscreen mode for "real" fullscreen.
+FS_FULLSCREEN = 2
+# Escape hatch: classes to move but never drive the fullscreen state on.
+# Empty by deliberate choice -- every game gets the full 5120x1440.
+#
+# History worth keeping: "RimWorldLinux" used to be listed here. windowrules.lua
+# records that forcing its fullscreen state produced a render/surface size mismatch
+# that broke mouse input, since it already does its own borderless fullscreen at
+# native res. If RimWorld's mouse goes wrong again, that is the first thing to undo:
+# put "RimWorldLinux" back in this set and restart the service.
+NO_FULLSCREEN = set()
+
+# Game LAUNCHERS that carry the same SteamGameId and window class as the game they
+# start, so class cannot tell them apart. Matched on the process command line
+# instead (Wine titles are often set after the window maps). These are moved to
+# gaming like any game but kept as a normal floating window, not fullscreened.
+# Added 2026-11-13 for Age of the Ring, whose launcher opened at 6827x1920 and
+# covered the game it started.
+LAUNCHER_EXES = ("AotR_Launcher.exe",)
+LAUNCHER_SIZE = (1600, 900)
+
+# --- keyboard layout ---------------------------------------------------------
+# Games read the keymap the compositor hands them, and almost none let you rebind
+# by physical position -- so a Workman user gets scrambled WASD in every title.
+# Rather than rebinding each game, hand GAMES a plain QWERTY keymap and everything
+# else Workman, switching on focus.
+#
+# hl.config() MERGES (verified 2026-09-03: accel_profile survived a partial call),
+# so setting just these two keys does not disturb the rest of the input block.
+# A game cannot tell the compositor whether you are steering with WASD or typing
+# into its search box -- both are the same keys. So SUPER+` (bound by KEYCODE in
+# binds.lua, see below) toggles the game keymap off for the focused game, and the
+# override clears the moment focus moves to another window.
+LAYOUT_NORMAL = ("us", "workman")
+LAYOUT_GAME = ("us", "")
+
+# Games that get their OWN game layout instead of plain QWERTY, matched on the
+# window process's command line (non-Steam shortcuts run through umu all carry
+# SteamGameId=default, so the id cannot tell them apart).
+# Age of the Ring (BFME2 mod): the engine scrolls only on the arrow keys, so
+# ~/.config/xkb/symbols/aotr turns W/A/S/D into arrows and moves "a" to Caps Lock.
+# Added 2026-11-14. The window's process is game.dat, started with this -mod path.
+CMDLINE_LAYOUTS = (
+    ("-mod c:\\ageofthering\\aotr", ("aotr", "")),
+)
+
+# Classes whose keybinds have been REMAPPED to Workman positions in the game's own
+# config, so the compositor must leave the keymap alone. These get positional
+# movement AND correct typing with no toggle -- strictly better than the QWERTY
+# swap, but it only works for games with an editable, scriptable config.
+# Keyed on Steam AppID, not window class: Steam stamps the appid on the process
+# environment itself, so it is stable and knowable in advance. A native game's
+# window class is whatever its toolkit felt like and cannot be known until the
+# game has been run and observed at least once.
+REMAPPER = os.path.expanduser("~/.local/bin/workman-remap")
+
+# appid -> workman-remap subcommand. For games that bind by KEYSYM, where Workman
+# genuinely displaces the keys and the config has to be rewritten.
+# Runs on game EXIT, never on launch: these games read their config at startup and
+# rewrite it from memory on quit, so a launch-time edit is both too late for the
+# session and discarded on exit (same trap as Steam's localconfig.vdf).
+# Re-runs after mods are added, since mods write fresh QWERTY defaults in.
+REMAPPED_GAMES = {
+    "294100": "rimworld",
+}
+
+# Games that bind by SCANCODE (physical position). Workman never displaces their
+# gameplay keys, so remapping them would MOVE movement off physical WASD -- the
+# exact bug the remap is meant to prevent. They are listed only to keep Workman
+# alive so in-game search/chat boxes type correctly.
+# Factorio verified 2026-09-04 from its own serialized defaults: mnemonics are
+# UNSHIFTED (rotate=R, flip-horizontal=H, give-copper-wire=ALT+C), which would
+# read E/D/ALT+V had they passed through the Workman map. 20 such mnemonics vs 3
+# explicable as shifted. The only shifted family is the keysym-bound clipboard
+# (copy=CONTROL+V, paste=CONTROL+B, redo=CONTROL+H) and that shift is already
+# CORRECT: Ctrl+C fires on whichever physical key emits C. Nothing to remap.
+SCANCODE_GAMES = {
+    "427520": "Factorio",
+}
+
+NO_LAYOUT_SWITCH = set(REMAPPED_GAMES) | set(SCANCODE_GAMES)
+_tracked = {}          # normalised address -> (class, pid, subcmd) for remapped games
+_layout_state = None
+_override = False        # user asked for Workman while still inside a game
+_focused = None          # address of the currently focused window
+
+
+def norm_addr(a):
+    """Compare window addresses safely.
+
+    The event socket emits them bare (`activewindowv2>>55bb251e05e0`) while
+    `hyprctl clients` reports them prefixed (`0x55bb251e05e0`). Note this strips a
+    leading "0x" ONLY -- str.lstrip("0x") would also eat real leading 0s and fs
+    from an address like 0x0abc.
+    """
+    a = (a or "").strip().lower()
+    return a[2:] if a.startswith("0x") else a
+
+
+def hyprctl_json(cmd):
+    try:
+        out = subprocess.run(["hyprctl", "-j", cmd], capture_output=True,
+                             timeout=5, text=True)
+        return json.loads(out.stdout) if out.returncode == 0 else None
+    except Exception:
+        return None
+
+
+def dispatch(lua):
+    try:
+        subprocess.run(["hyprctl", "dispatch", lua], capture_output=True, timeout=5)
+    except Exception:
+        pass
+
+
+def environ_of(pid):
+    try:
+        with open(f"/proc/{pid}/environ", "rb") as f:
+            return f.read().split(b"\0")
+    except Exception:
+        return []
+
+
+def is_launcher(pid):
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            cmd = f.read().decode("utf-8", "replace")
+    except Exception:
+        return False
+    return any(exe.lower() in cmd.lower() for exe in LAUNCHER_EXES)
+
+
+def settle_launcher(address):
+    w, h = LAUNCHER_SIZE
+    win = f'window = "address:{address}"'
+    print(f"[router] launcher window, keeping it floating at {w}x{h}", flush=True)
+    time.sleep(0.3)
+    if current_fullscreen(address):
+        dispatch(f'hl.dsp.window.fullscreen({{ mode = "fullscreen", {win} }})')
+    dispatch(f'hl.dsp.window.float({{ action = "on", {win} }})')
+    dispatch(f'hl.dsp.window.resize({{ x = {w}, y = {h}, {win} }})')
+    dispatch(f'hl.dsp.window.center({{ {win} }})')
+
+
+def ppid_of(pid):
+    try:
+        with open(f"/proc/{pid}/status") as f:
+            for line in f:
+                if line.startswith("PPid:"):
+                    return int(line.split()[1])
+    except Exception:
+        pass
+    return 0
+
+
+def steam_game_id(pid):
+    """Return the SteamGameId for pid or any near ancestor, else None."""
+    seen = 0
+    while pid and pid > 1 and seen < MAX_ANCESTRY:
+        for entry in environ_of(pid):
+            if entry.startswith(b"SteamGameId="):
+                val = entry.split(b"=", 1)[1].decode(errors="replace")
+                # The Steam client itself sets an empty SteamGameId; only a real
+                # numeric id means "this process IS a game".
+                if val.strip():
+                    return val
+        pid = ppid_of(pid)
+        seen += 1
+    return None
+
+
+def set_layout(layout, why=""):
+    """Switch the compositor keymap. No-op if already there."""
+    global _layout_state
+    if _layout_state == layout:
+        return
+    kb_layout, kb_variant = layout
+    try:
+        subprocess.run(
+            ["hyprctl", "eval",
+             f'hl.config({{ input = {{ kb_layout = "{kb_layout}", '
+             f'kb_variant = "{kb_variant}" }} }})'],
+            capture_output=True, timeout=5)
+    except Exception:
+        return
+    _layout_state = layout
+    name = kb_variant or ("qwerty" if kb_layout == "us" else kb_layout)
+    print(f"[layout] -> {name} {why}".rstrip(), flush=True)
+
+
+def restore_layout():
+    """Never leave the user stranded on QWERTY because this process died."""
+    global _layout_state
+    _layout_state = None            # force the write even if we think we are there
+    set_layout(LAYOUT_NORMAL, "(restoring on exit)")
+
+
+def notify(body):
+    """Say which keymap is live. Without this the toggle is invisible."""
+    try:
+        subprocess.run(
+            ["notify-send", "-t", "1500", "-h",
+             "string:x-canonical-private-synchronous:kbdlayout",
+             "Keyboard", body],
+            capture_output=True, timeout=5)
+    except Exception:
+        pass
+
+
+def game_info(address):
+    """(steam_appid or None, window_class) for `address`. One hyprctl call."""
+    if not address or address in ("", "0x0"):
+        return None, None
+    for w in (hyprctl_json("clients") or []):
+        if norm_addr(w.get("address")) == norm_addr(address):
+            pid = w.get("pid")
+            gid = steam_game_id(pid) if (pid and pid > 0) else None
+            return gid, w.get("class")
+    return None, None
+
+
+def is_game_window(address):
+    """True if the window at `address` belongs to a Steam-launched game."""
+    return game_info(address)[0] is not None
+
+
+def game_layout_for(address):
+    """The game layout for the window at `address`: a CMDLINE_LAYOUTS match, else QWERTY."""
+    for w in (hyprctl_json("clients") or []):
+        if norm_addr(w.get("address")) == norm_addr(address):
+            try:
+                with open(f"/proc/{w.get('pid')}/cmdline", "rb") as f:
+                    cmd = f.read().replace(b"\0", b" ").decode("utf-8", "replace").lower()
+            except Exception:
+                break
+            for needle, layout in CMDLINE_LAYOUTS:
+                if needle in cmd:
+                    return layout
+            break
+    return LAYOUT_GAME
+
+
+def apply_layout_for(address):
+    gid, cls = game_info(address)
+    if gid and gid in NO_LAYOUT_SWITCH:
+        set_layout(LAYOUT_NORMAL)      # already correct in-game; Workman stays live
+        return
+    set_layout(game_layout_for(address) if (gid and not _override) else LAYOUT_NORMAL)
+
+
+def handle_focus(address):
+    global _focused, _override
+    # A different window never inherits the override, so the state cannot get
+    # stranded: returning to a game always gives you game keys again.
+    if norm_addr(address) != norm_addr(_focused):
+        _override = False
+    _focused = address
+    apply_layout_for(address)
+
+
+def toggle_override():
+    """SIGUSR1 handler body -- flip the game keymap off/on for the focused game."""
+    global _override
+    gid, cls = game_info(_focused)
+    if not gid:
+        print("[toggle] ignored: focused window is not a game", flush=True)
+        notify("Not a game -- already on Workman")
+        return
+    if gid in NO_LAYOUT_SWITCH:
+        why = "remapped" if gid in REMAPPED_GAMES else "binds by scancode"
+        print(f"[toggle] ignored: {cls} {why}, Workman already correct", flush=True)
+        notify(f"{cls}: Workman already correct ({why})")
+        return
+    _override = not _override
+    apply_layout_for(_focused)
+    state = "workman (typing)" if _override else "qwerty (game)"
+    print(f"[toggle] -> {state}", flush=True)
+    notify("Workman - typing" if _override else
+           ("AotR - WASD camera" if _layout_state == ("aotr", "") else "QWERTY - game"))
+
+
+def current_fullscreen(address):
+    for w in (hyprctl_json("clients") or []):
+        if norm_addr(w.get("address")) == norm_addr(address):
+            return w.get("fullscreen")
+    return None
+
+
+def ensure_fullscreen(address, cls):
+    """Put the game back into fullscreen after the move dropped it.
+
+    Re-reads the state instead of assuming, because the dispatcher TOGGLES: firing
+    it at a window that already reached fullscreen on its own would turn it off.
+    """
+    if cls in NO_FULLSCREEN:
+        print(f"[router] {cls} manages its own fullscreen, leaving it alone", flush=True)
+        return
+
+    # Let the move settle, and give a game that fullscreens itself a chance to do
+    # so, before we decide it needs help.
+    for _ in range(8):
+        time.sleep(0.25)
+        state = current_fullscreen(address)
+        if state is None:
+            return                                  # window went away
+        if state == FS_FULLSCREEN:
+            print(f"[router] {cls} is already fullscreen", flush=True)
+            return
+
+    # Fire ONCE. The dispatcher toggles, so a retry loop that re-fires before the
+    # first call lands would flip fullscreen straight back off.
+    dispatch(f'hl.dsp.window.fullscreen({{ mode = "fullscreen", '
+             f'window = "address:{address}" }})')
+    for _ in range(8):
+        time.sleep(0.25)
+        state = current_fullscreen(address)
+        if state is None or state == FS_FULLSCREEN:
+            print(f"[router] {cls} -> fullscreen", flush=True)
+            return
+    print(f"[router] {cls} did not take fullscreen; left as-is "
+          f"(state={state})", flush=True)
+
+
+def remap_after_exit(cls, pid, subcmd):
+    """Wait for the game PROCESS to die, then re-apply the keybind remap.
+
+    Waits on the pid rather than the window: the window closes first, and the
+    config write happens later during shutdown. Runs in a thread so the event
+    loop keeps serving focus events while a game is quitting.
+
+    A brand-new mod binding is necessarily one session late -- it does not exist
+    in the config until the game has written it once. Nothing can fix that.
+    """
+    for _ in range(240):                       # up to 120s of shutdown
+        if not os.path.exists(f"/proc/{pid}"):
+            break
+        time.sleep(0.5)
+    else:
+        print(f"[remap] {cls} pid {pid} still alive after 120s, skipping", flush=True)
+        return
+    time.sleep(1.5)                            # let the final config write land
+    try:
+        r = subprocess.run([REMAPPER, subcmd], capture_output=True,
+                           timeout=60, text=True)
+        head = (r.stdout or r.stderr or "").strip().splitlines()
+        print(f"[remap] {cls}: {head[-1] if head else 'no output'}", flush=True)
+    except Exception as e:
+        print(f"[remap] {cls} failed: {e}", flush=True)
+
+
+def handle_close(address):
+    entry = _tracked.pop(norm_addr(address), None)
+    if not entry:
+        return
+    cls, pid, subcmd = entry
+    print(f"[remap] {cls} closed, waiting for pid {pid} to exit", flush=True)
+    threading.Thread(target=remap_after_exit,
+                     args=(cls, pid, subcmd), daemon=True).start()
+
+
+def handle_open(address):
+    # The window is not always in `clients` the instant the event fires.
+    for _ in range(10):
+        clients = hyprctl_json("clients") or []
+        for w in clients:
+            if norm_addr(w.get("address")) == norm_addr(address):
+                pid = w.get("pid")
+                ws = (w.get("workspace") or {}).get("name")
+                cls = w.get("class") or "?"
+                if not pid or pid < 0:
+                    return
+                gid = steam_game_id(pid)
+                if not gid:
+                    return
+                addr = w.get("address")
+                if gid in REMAPPED_GAMES:
+                    _tracked[norm_addr(addr)] = (cls, pid, REMAPPED_GAMES[gid])
+                if ws != "gaming":
+                    print(f"[router] {cls} (appid {gid}) on '{ws}' -> gaming", flush=True)
+                    dispatch(f'hl.dsp.window.move({{ workspace = "{GAMING_WS}", '
+                             f'window = "address:{addr}" }})')
+                    # Follow it, matching what a `workspace =` window rule does for
+                    # Proton titles -- you pressed Play, you want to be in the game.
+                    dispatch(f'hl.dsp.focus({{ workspace = "{GAMING_WS}" }})')
+                else:
+                    print(f"[router] {cls} (appid {gid}) already on gaming", flush=True)
+                if is_launcher(pid):
+                    settle_launcher(addr)
+                else:
+                    ensure_fullscreen(addr, cls)
+                return
+        time.sleep(0.15)
+
+
+def main():
+    his = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+    xdg = os.environ.get("XDG_RUNTIME_DIR")
+    if not his or not xdg:
+        print("HYPRLAND_INSTANCE_SIGNATURE / XDG_RUNTIME_DIR unset", file=sys.stderr)
+        return 1
+    path = f"{xdg}/hypr/{his}/.socket2.sock"
+
+    # A crash or a kill must not strand the keyboard on QWERTY.
+    atexit.register(restore_layout)
+    for s_ in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(s_, lambda *_: sys.exit(0))
+
+    # Self-pipe for SIGUSR1. The toggle runs hyprctl and notify-send, which are
+    # not safe to call from a signal handler -- so the handler only writes a
+    # byte, and the work happens back in the select loop. recv() alone would not
+    # do: PEP 475 silently retries it after a signal, so a flag set in the
+    # handler would sit unread until the next Hyprland event.
+    pr, pw = os.pipe()
+    os.set_blocking(pw, False)
+    signal.set_wakeup_fd(pw)
+    signal.signal(signal.SIGUSR1, lambda *_: None)
+
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.connect(path)
+    print(f"[router] listening on {path} (pid {os.getpid()})", flush=True)
+    set_layout(LAYOUT_NORMAL, "(startup)")
+    buf = b""
+    while True:
+        ready, _, _ = select.select([s, pr], [], [])
+        if pr in ready:
+            os.read(pr, 4096)          # drain; any wakeup means "toggle"
+            toggle_override()
+        if s not in ready:
+            continue
+        chunk = s.recv(4096)
+        if not chunk:
+            print("[router] socket closed", flush=True)
+            return 0
+        buf += chunk
+        while b"\n" in buf:
+            line, buf = buf.split(b"\n", 1)
+            text = line.decode(errors="replace")
+            if text.startswith("openwindow>>"):
+                handle_open(text[len("openwindow>>"):].split(",")[0])
+            # v2 carries the address; the v1 event only gives class,title, which
+            # cannot be resolved back to a pid reliably when classes repeat.
+            elif text.startswith("activewindowv2>>"):
+                handle_focus(text[len("activewindowv2>>"):].strip())
+            elif text.startswith("closewindow>>"):
+                handle_close(text[len("closewindow>>"):].strip())
+
+
+if __name__ == "__main__":
+    sys.exit(main())

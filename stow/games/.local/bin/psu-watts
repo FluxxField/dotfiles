@@ -1,0 +1,13 @@
+#!/bin/sh
+# Print total PSU draw for MangoHud's exec= field, e.g. "412W".
+#
+# Resolves the corsairpsu hwmon by NAME rather than hardcoding hwmon6:
+# /sys/class/hwmon/hwmonN numbering is assigned in probe order and shifts
+# between reboots, so a hardcoded index silently starts reading a NVMe
+# sensor instead. power1 is "power total" (power2/3/4 are the +12v/+5v/+3.3v
+# rails). Corsair HX/RM "i" series only.
+for h in /sys/class/hwmon/hwmon*; do
+    [ "$(cat "$h/name" 2>/dev/null)" = corsairpsu ] || continue
+    exec awk '{printf "%.0fW", $1/1000000}' "$h/power1_input"
+done
+printf 'n/a'

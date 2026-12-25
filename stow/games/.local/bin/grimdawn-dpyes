@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Steam launch wrapper for Grim Dawn (219990): swaps the game exe Steam picked
+# for DPYes.exe, which then starts "x64/Grim Dawn.exe" itself with DPYes.dll
+# injected. Used as `mangohud grimdawn-dpyes %command%`.
+#
+# DPYes.exe/.dll must sit in the Grim Dawn ROOT folder (DPYes refuses otherwise).
+# If DPYes.exe is gone -- e.g. Steam "verify files" or a reinstall -- the game
+# launches unmodded instead of failing.
+#
+# Last launch is logged to ~/.cache/grimdawn-dpyes.log.
+
+log="$HOME/.cache/grimdawn-dpyes.log"
+args=()
+for a in "$@"; do
+  case "$a" in
+    */Grim\ Dawn/x64/Grim\ Dawn.exe|*/Grim\ Dawn/Grim\ Dawn.exe)
+      root="${a%/Grim Dawn.exe}"
+      root="${root%/x64}"
+      if [[ -f "$root/DPYes.exe" ]]; then
+        a="$root/DPYes.exe"
+      fi
+      ;;
+  esac
+  args+=("$a")
+done
+
+{
+  date
+  printf 'in : %q\n' "$@" | tr '\n' ' '; echo
+  printf 'out: %q\n' "${args[@]}" | tr '\n' ' '; echo
+} > "$log" 2>/dev/null
+
+exec "${args[@]}"

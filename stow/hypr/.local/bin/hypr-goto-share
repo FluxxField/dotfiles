@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""SUPER+SHIFT+M: hide the meeting scratchpad and jump to whatever is being shared.
+
+Reads the state hypr-share-track writes. A shared window gets focused, which
+switches to its workspace; for a screen or region, hiding the scratchpad is enough.
+"""
+import json
+import os
+import subprocess
+
+STATE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "hypr-share", "current")
+
+
+def hyprctl(*args):
+    return subprocess.run(["hyprctl", *args], capture_output=True, text=True).stdout
+
+
+try:
+    with open(STATE) as f:
+        state = json.load(f)
+except (OSError, ValueError):
+    subprocess.run(["notify-send", "-a", "Screen share", "Nothing is being shared"])
+    raise SystemExit
+
+for mon in json.loads(hyprctl("monitors", "-j")):
+    special = mon["specialWorkspace"]["name"]
+    if mon["focused"] and special.startswith("special:"):
+        hyprctl("dispatch", f'hl.dsp.workspace.toggle_special("{special[len("special:"):]}")')
+
+if state.get("address"):
+    hyprctl("dispatch", f'hl.dsp.focus({{ window = "address:{state["address"]}" }})')

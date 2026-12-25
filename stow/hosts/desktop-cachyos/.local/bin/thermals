@@ -1,0 +1,51 @@
+#!/bin/sh
+# Live thermal summary: the numbers that actually matter on this box.
+# Coolant temp is the signal for radiator airflow; CPU temp bounces with boost.
+#
+# Usage: thermals          watch continuously
+#        thermals once     print a single sample
+
+K=$(for h in /sys/class/hwmon/hwmon*; do
+        [ "$(cat "$h/name" 2>/dev/null)" = "z53" ] && echo "$h" && break
+    done)
+A=$(for h in /sys/class/hwmon/hwmon*; do
+        [ "$(cat "$h/name" 2>/dev/null)" = "k10temp" ] && echo "$h" && break
+    done)
+
+sample() {
+    printf '%s\n' "$(date '+%H:%M:%S')"
+
+    if [ -n "$A" ]; then
+        printf '  CPU   Tctl %5.1f C   CCD1 %5.1f C   CCD2 %5.1f C\n' \
+            "$(awk '{print $1/1000}' "$A/temp1_input" 2>/dev/null || echo 0)" \
+            "$(awk '{print $1/1000}' "$A/temp3_input" 2>/dev/null || echo 0)" \
+            "$(awk '{print $1/1000}' "$A/temp4_input" 2>/dev/null || echo 0)"
+    fi
+
+    if [ -n "$K" ]; then
+        printf '  LOOP  coolant %5.1f C   pump %s rpm (%s%%)   fan %s rpm (%s%%)\n' \
+            "$(awk '{print $1/1000}' "$K/temp1_input" 2>/dev/null || echo 0)" \
+            "$(cat "$K/fan1_input" 2>/dev/null)" \
+            "$(( $(cat "$K/pwm1" 2>/dev/null || echo 0) * 100 / 255 ))" \
+            "$(cat "$K/fan2_input" 2>/dev/null)" \
+            "$(( $(cat "$K/pwm2" 2>/dev/null || echo 0) * 100 / 255 ))"
+    fi
+
+    if command -v nvidia-smi >/dev/null 2>&1; then
+        nvidia-smi --query-gpu=temperature.gpu,utilization.gpu,power.draw \
+                   --format=csv,noheader,nounits 2>/dev/null |
+        while IFS=, read -r t u p; do
+            printf '  GPU   %5.1f C   util %s%%   %s W\n' "$t" "$u" "$p"
+        done
+    fi
+}
+
+if [ "$1" = "once" ]; then
+    sample
+else
+    while true; do
+        clear
+        sample
+        sleep 2
+    done
+fi

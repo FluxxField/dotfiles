@@ -1,0 +1,33 @@
+#!/bin/sh
+# Open a terminal in the working directory of the currently focused terminal.
+# Falls back to $HOME when the focused window is not a terminal.
+
+TERMINAL_CLASSES='^(kitty|Alacritty|foot|nvim|org\.wezfurlong\.wezterm|com\.mitchellh\.ghostty)$'
+
+cwd="$HOME"
+info=$(hyprctl activewindow -j 2>/dev/null)
+
+if [ -n "$info" ]; then
+    class=$(printf '%s' "$info" | jq -r '.class // ""')
+    pid=$(printf '%s' "$info" | jq -r '.pid // 0')
+
+    if printf '%s' "$class" | grep -qE "$TERMINAL_CLASSES" && [ "$pid" -gt 0 ]; then
+        # The window PID is the emulator. Walk down the descendant chain and
+        # keep the deepest cwd we can actually read. Taking the last descendant
+        # outright is wrong: nested sessions often end in a short-lived process
+        # whose /proc entry is already gone by the time we look.
+        target=$(readlink "/proc/$pid/cwd" 2>/dev/null)
+        depth=0
+
+        while child=$(pgrep -P "$pid" 2>/dev/null | tail -n1); [ -n "$child" ] && [ "$depth" -lt 20 ]; do
+            pid=$child
+            depth=$((depth + 1))
+            candidate=$(readlink "/proc/$pid/cwd" 2>/dev/null)
+            [ -n "$candidate" ] && [ -d "$candidate" ] && target="$candidate"
+        done
+
+        [ -d "$target" ] && cwd="$target"
+    fi
+fi
+
+exec kitty --directory "$cwd"

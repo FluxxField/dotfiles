@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Forwards nxm:// URLs (Nexus OAuth callback + "Mod Manager Download" links)
+# from the Linux desktop into Vortex running inside its Wine prefix.
+export WINEPREFIX="$HOME/.local/share/wineprefixes/vortex"
+export WINEDEBUG=-all
+exec wine "$WINEPREFIX/drive_c/Program Files/Vortex/Vortex.exe" "$@"

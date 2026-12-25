@@ -1,0 +1,6 @@
+[Unit]
+Description=Delete Claude Code scratch folders of finished sessions (whole sessions only)
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/claude-scratch-sweep --apply

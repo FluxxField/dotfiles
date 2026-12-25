@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Float the active window (if tiled) and centre it on its monitor.
+#
+# Hyprland 0.56's Lua config replaced the old string dispatchers, so this uses
+# the object API: hl.dsp.window.float / .center.
+#
+# Usage:
+#   hypr-center          keep the window's current size
+#   hypr-center 60       also resize it to 60% of the monitor
+#   hypr-center 1600 900 also resize it to exactly 1600x900
+
+set -euo pipefail
+
+case $# in
+    0) resize='' ;;
+    1) resize="local m = w.monitor
+                local rw = math.floor(m.width  * $1 / 100)
+                local rh = math.floor(m.height * $1 / 100)
+                hl.dispatch(hl.dsp.window.resize({window=w, x=rw, y=rh}))" ;;
+    2) resize="hl.dispatch(hl.dsp.window.resize({window=w, x=$1, y=$2}))" ;;
+    *) echo "usage: hypr-center [percent | width height]" >&2; exit 2 ;;
+esac
+
+hyprctl repl "
+local w = hl.get_active_window()
+if not w then return 'no active window' end
+if not w.floating then
+  hl.dispatch(hl.dsp.window.float({window=w, action='on'}))
+end
+$resize
+-- centre last: resize is centre-anchored but can still drift on clamp
+hl.dispatch(hl.dsp.window.center({window=w}))
+return 'centred ' .. w.class
+"

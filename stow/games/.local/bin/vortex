@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Vortex Mod Manager in its own Wine prefix.
+# Steam library is mapped to S: inside the prefix (see dosdevices/s:).
+# No WINEDLLOVERRIDES: disabling mscoree breaks Vortex's .NET components.
+export WINEPREFIX="$HOME/.local/share/wineprefixes/vortex"
+export WINEDEBUG=-all
+exec wine "$WINEPREFIX/drive_c/Program Files/Vortex/Vortex.exe" "$@"

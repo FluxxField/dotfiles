@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Track one screen share chosen through hypr-share-picker.
+
+Argument: the picker's output, e.g. "[SELECTION]r/window:1234" or
+"[SELECTION]/screen:DP-1". XDPH_WINDOW_SHARING_LIST (set by xdph) maps window
+handles to Hyprland addresses, as "handle[HC>]class[HT>]title[HE>]address[HA>]...".
+
+While the share runs: the window carries the "shared" tag (red border rule in
+windowrules.lua) and $XDG_RUNTIME_DIR/hypr-share/current says what is shared, for
+hypr-goto-share. The share is over when xdph's PipeWire stream goes away.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+STATE_DIR = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "hypr-share")
+STATE = os.path.join(STATE_DIR, "current")
+
+
+def hyprctl(*args):
+    return subprocess.run(["hyprctl", *args], capture_output=True, text=True).stdout
+
+
+def clients():
+    try:
+        return json.loads(hyprctl("clients", "-j"))
+    except ValueError:
+        return []
+
+
+def notify(summary, body=""):
+    subprocess.run(["notify-send", "-a", "Screen share", "-i", "video-display", summary, body])
+
+
+def tag(address, sign):
+    hyprctl("dispatch", f'hl.dsp.window.tag({{ tag = "{sign}shared", window = "address:{address}" }})')
+
+
+def stream_ids():
+    """PipeWire node ids of xdph's screen-share streams."""
+    try:
+        data = json.loads(subprocess.run(["pw-dump"], capture_output=True, text=True).stdout)
+    except ValueError:
+        return set()
+    return {
+        o["id"] for o in data
+        if str(((o.get("info") or {}).get("props") or {}).get("media.name", "")).startswith("xdph-streaming-")
+    }
+
+
+def find_window(handle):
+    """Resolve a picker handle to a live Hyprland window via the sharing list."""
+    for entry in os.environ.get("XDPH_WINDOW_SHARING_LIST", "").split("[HA>]"):
+        m = re.match(r"(\d+)\[HC>\](.*)\[HT>\](.*)\[HE>\](.*)$", entry, re.S)
+        if not m or m.group(1) != handle:
+            continue
+        cls, title, raw = m.group(2), m.group(3), m.group(4).strip()
+        wanted = set()
+        if raw.isdigit():
+            wanted.add(hex(int(raw)))
+        elif raw:
+            wanted.add(raw if raw.startswith("0x") else "0x" + raw)
+        live = clients()
+        for c in live:
+            if c["address"] in wanted:
+                return c
+        # Address format not what we expected: fall back to class + title.
+        for c in live:
+            if c["class"] == cls and c["title"] == title:
+                return c
+    return None
+
+
+def main():
+    if sys.argv[1:2] == ["--snapshot"]:
+        # Called by hypr-share-picker BEFORE the picker opens, so the new share's
+        # stream cannot exist yet. Taking the baseline here instead was a race: once
+        # xdph answers instantly the stream already exists, and the tracker waited for
+        # one that never came, then dropped the border after 30s (2026-11-06).
+        print(",".join(str(i) for i in sorted(stream_ids())))
+        return
+    m = re.search(r"\[SELECTION\][^/]*/(screen|window|region):(\S+)", sys.argv[1] if len(sys.argv) > 1 else "")
+    if not m:
+        return
+    kind, value = m.groups()
+    os.makedirs(STATE_DIR, exist_ok=True)
+    if len(sys.argv) > 2:
+        before = {int(i) for i in sys.argv[2].split(",") if i.strip().isdigit()}
+    else:
+        before = stream_ids()
+
+    state = {"type": kind}
+    if kind == "window":
+        win = find_window(value)
+        if win is None:
+            notify("Sharing a window", "Could not identify which one, so no border.")
+        else:
+            state["address"] = win["address"]
+            tag(win["address"], "+")
+            notify("Sharing window", f'{win["class"]}: {win["title"]}')
+    else:
+        monitor = value.split("@")[0]
+        state["monitor"] = monitor
+        notify("Sharing screen" if kind == "screen" else "Sharing a region", monitor)
+    with open(STATE, "w") as f:
+        json.dump(state, f)
+
+    # The stream appears a moment after the picker answers; give up after 30s
+    # (picker cancelled downstream, or the app never started the stream).
+    deadline = time.time() + 30
+    mine = stream_ids() - before
+    while not mine and time.time() < deadline:
+        time.sleep(1)
+        mine = stream_ids() - before
+    # Follow only this share's own stream(s): Zoom opens and drops extra sessions,
+    # so a plain count can rise and fall for reasons unrelated to this share.
+    while mine and (mine & stream_ids()):
+        time.sleep(2)
+
+    if "address" in state and any(c["address"] == state["address"] for c in clients()):
+        tag(state["address"], "-")
+    try:
+        with open(STATE) as f:
+            if json.load(f) == state:
+                os.remove(STATE)
+    except (OSError, ValueError):
+        pass
+    notify("Stopped sharing")
+
+
+if __name__ == "__main__":
+    main()

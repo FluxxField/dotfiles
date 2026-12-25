@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Arrange RuneLite clients into a grid on the focused Hyprland monitor.
+
+All RuneLite windows share one window class, so static window rules cannot give
+each instance its own cell. This reads the live client list and places each one
+explicitly.
+
+Windows are sorted by title ("RuneLite - <RSN>"), so a given account lands in
+the same cell on every run.
+
+Hyprland 0.56 uses a Lua config, where dispatchers are objects rather than
+strings. The confirmed signatures used here:
+    hl.dsp.window.float ({window=w, action="on"})
+    hl.dsp.window.resize({window=w, x=W, y=H})   -- center-anchored
+    hl.dsp.window.move  ({window=w, x=X, y=Y})
+    hl.dsp.window.move  ({window=w, workspace=id})
+Resize moves the window's origin, so resize must be dispatched before move.
+"""
+
+import argparse
+import json
+import subprocess
+import sys
+
+CLASS = "net-runelite-launcher-Launcher"
+
+
+def hyprctl_json(*args):
+    out = subprocess.run(["hyprctl", "-j", *args],
+                         capture_output=True, text=True, check=True).stdout
+    return json.loads(out)
+
+
+def main():
+    p = argparse.ArgumentParser(description="Grid RuneLite clients in Hyprland.")
+    p.add_argument("--cols", type=int, default=3)
+    p.add_argument("--rows", type=int, default=2)
+    p.add_argument("--outer", type=int, default=8, help="margin at screen edges")
+    p.add_argument("--gutter", type=int, default=6, help="gap between windows")
+    p.add_argument("--border", type=int, default=2, help="hyprland border_size")
+    p.add_argument("--class", dest="wclass", default=CLASS)
+    p.add_argument("--workspace", type=int, default=None,
+                   help="target workspace id (default: the focused one)")
+    p.add_argument("--here", action="store_true",
+                   help="only arrange windows already on the focused workspace")
+    p.add_argument("--dry-run", action="store_true")
+    args = p.parse_args()
+
+    mons = hyprctl_json("monitors")
+    mon = next((m for m in mons if m.get("focused")), mons[0])
+    ws_id = args.workspace if args.workspace is not None else mon["activeWorkspace"]["id"]
+
+    # reserved is [left, top, right, bottom]; keeps us clear of the bar
+    res_l, res_t, res_r, res_b = mon["reserved"]
+    ox, oy = mon["x"] + res_l, mon["y"] + res_t
+    ow = mon["width"] - res_l - res_r
+    oh = mon["height"] - res_t - res_b
+
+    clients = [c for c in hyprctl_json("clients") if c["class"] == args.wclass]
+    if args.here:
+        clients = [c for c in clients if c["workspace"]["id"] == ws_id]
+    clients.sort(key=lambda c: c["title"])
+
+    if not clients:
+        print(f"no windows with class {args.wclass!r} found", file=sys.stderr)
+        return 1
+
+    cells = args.cols * args.rows
+    if len(clients) > cells:
+        print(f"warning: {len(clients)} windows but only {cells} cells; "
+              f"placing the first {cells}", file=sys.stderr)
+        clients = clients[:cells]
+
+    # Borders are drawn outside the window box, so each cell reserves room for them.
+    # Integer division leaves a remainder of up to (n-1) px; spreading it one pixel
+    # at a time across the leading cells keeps the outer margins symmetric, instead
+    # of dumping the slack against the right and bottom edges.
+    b2 = args.border * 2
+
+    def track(total, n, gutter, start):
+        base, rem = divmod(total - (n - 1) * gutter, n)
+        sizes = [base + (1 if i < rem else 0) for i in range(n)]
+        offs, acc = [], start
+        for s in sizes:
+            offs.append(acc)
+            acc += s + gutter
+        return sizes, offs
+
+    col_w, col_x = track(ow - 2 * args.outer, args.cols, args.gutter, ox + args.outer)
+    row_h, row_y = track(oh - 2 * args.outer, args.rows, args.gutter, oy + args.outer)
+
+    plan = []
+    for i, c in enumerate(clients):
+        col, row = i % args.cols, i // args.cols
+        x, y = col_x[col] + args.border, row_y[row] + args.border
+        w, h = col_w[col] - b2, row_h[row] - b2
+        plan.append((c, x, y, w, h))
+        print(f"[{row},{col}] {c['title'][:38]:<38} -> {w}x{h} at ({x},{y})")
+
+    entries = ",\n  ".join(
+        '["%s"]={x=%d,y=%d,w=%d,h=%d,ws=%d}' % (c["address"], x, y, w, h, c["workspace"]["id"])
+        for c, x, y, w, h in plan
+    )
+    lua = f"""
+local want = {{
+  {entries}
+}}
+local ws = {ws_id}
+local gather = {"false" if args.here else "true"}
+local n = 0
+for _, w in ipairs(hl.get_windows()) do
+  local t = want[w.address]
+  if t then
+    if gather and t.ws ~= ws then
+      hl.dispatch(hl.dsp.window.move({{window=w, workspace=ws}}))
+    end
+    if not w.floating then
+      hl.dispatch(hl.dsp.window.float({{window=w, action="on"}}))
+    end
+    -- resize is center-anchored and shifts the origin, so it must precede move
+    hl.dispatch(hl.dsp.window.resize({{window=w, x=t.w, y=t.h}}))
+    hl.dispatch(hl.dsp.window.move({{window=w, x=t.x, y=t.y}}))
+    n = n + 1
+  end
+end
+return "placed " .. n
+"""
+
+    if args.dry_run:
+        print("\n-- dry run, generated Lua --")
+        print(lua)
+        return 0
+
+    r = subprocess.run(["hyprctl", "repl", lua], capture_output=True, text=True)
+    out = (r.stdout + r.stderr).strip()
+    if "error" in out.lower():
+        print(out, file=sys.stderr)
+        return 1
+    print(out)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

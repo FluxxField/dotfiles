@@ -1,0 +1,7 @@
+[Context]
+filesystems=~/.config/zoomus.conf:ro;
+
+[Environment]
+__EGL_VENDOR_LIBRARY_FILENAMES=/usr/lib/x86_64-linux-gnu/GL/default/share/glvnd/egl_vendor.d/50_mesa.json
+LIBGL_ALWAYS_SOFTWARE=1
+QT_QPA_PLATFORM=wayland

@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Toggle the focused window in and out of Hyprland's special workspace.
+
+Stashing records which workspace the window came from; unstashing puts it back
+there instead of dumping it on whatever workspace happens to be visible.
+
+Acts on the focused window, or on the window whose address is given as the
+single argument.
+
+Hyprland 0.56 is configured in Lua here, so plain `hyprctl dispatch <string>`
+is dead: dispatching goes through `hyprctl repl` and hl.dsp.window.move.
+"""
+
+import json
+import os
+import subprocess
+import sys
+
+STATE = os.path.join(
+    os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "hypr-scratch.state"
+)
+SPECIAL = "special"
+
+
+def hyprctl_json(*args):
+    out = subprocess.run(
+        ["hyprctl", "-j", *args], capture_output=True, text=True
+    )
+    if out.returncode != 0 or not out.stdout.strip():
+        return None
+    try:
+        return json.loads(out.stdout)
+    except json.JSONDecodeError:
+        return None
+
+
+def load_state():
+    try:
+        with open(STATE) as f:
+            return json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def save_state(state):
+    tmp = STATE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(state, f)
+    os.replace(tmp, STATE)
+
+
+def lua_literal(target):
+    if isinstance(target, int):
+        return str(target)
+    return '"%s"' % target
+
+
+def move(address, target):
+    """Move the window at `address` to `target` (workspace id or identifier).
+
+    hl.dsp.* only *builds* a dispatcher object; hl.dispatch runs it. Calling it
+    bare succeeds silently and moves nothing, so the result is read back from
+    the compositor rather than trusted.
+    """
+    lua = (
+        'local addr = "%s"\n'
+        "for _, w in ipairs(hl.get_windows()) do\n"
+        "  if w.address == addr then\n"
+        "    hl.dispatch(hl.dsp.window.move({ window = w, workspace = %s }))\n"
+        '    return "ok"\n'
+        "  end\n"
+        "end\n"
+        'return "notfound"' % (address, lua_literal(target))
+    )
+    subprocess.run(["hyprctl", "repl", lua], capture_output=True, text=True)
+
+    for c in hyprctl_json("clients") or []:
+        if c["address"] == address:
+            return c["workspace"]
+    return None
+
+
+def landed(ws, target):
+    """Did a move to `target` actually put the window where it belongs?"""
+    if ws is None:
+        return False
+    if target == SPECIAL:
+        return ws["name"].startswith(SPECIAL)
+    if isinstance(target, int):
+        return ws["id"] == target
+    return ws["name"] == target.split(":", 1)[1]
+
+
+def workspace_key(ws):
+    """A restorable identifier for a workspace: its id, or name:<n> if named."""
+    if ws["name"] == str(ws["id"]):
+        return ws["id"]
+    return "name:" + ws["name"]
+
+
+def fallback_workspace():
+    """Where to drop a window that has no recorded origin."""
+    monitors = hyprctl_json("monitors") or []
+    for m in monitors:
+        if m.get("focused"):
+            return workspace_key(m["activeWorkspace"])
+    return 1
+
+
+def prune(state):
+    """Forget windows that are no longer stashed.
+
+    Covers both closed windows and windows pulled out of the scratchpad by
+    other means (SUPER+SHIFT+<n>, for instance), whose recorded origin would
+    otherwise go stale and misdirect a later restore.
+    """
+    stashed = {
+        c["address"]
+        for c in (hyprctl_json("clients") or [])
+        if c["workspace"]["name"].startswith(SPECIAL)
+    }
+    return {a: w for a, w in state.items() if a in stashed}
+
+
+def target_window(argv):
+    """The window to act on: an explicit address, else the focused one."""
+    if len(argv) > 1:
+        wanted = argv[1]
+        for c in hyprctl_json("clients") or []:
+            if c["address"] == wanted:
+                return c
+        return None
+    return hyprctl_json("activewindow")
+
+
+def main():
+    win = target_window(sys.argv)
+    if not win or not win.get("address"):
+        return 0
+
+    address = win["address"]
+    ws = win["workspace"]
+    state = prune(load_state())
+
+    if ws["name"].startswith(SPECIAL):
+        target = state.pop(address, None)
+        if target is None:
+            target = fallback_workspace()
+        if not landed(move(address, target), target):
+            print(
+                "hypr-scratch: could not restore %s to %s" % (address, target),
+                file=sys.stderr,
+            )
+            return 1
+        save_state(state)
+    else:
+        if not landed(move(address, SPECIAL), SPECIAL):
+            print(
+                "hypr-scratch: could not stash %s" % address, file=sys.stderr
+            )
+            return 1
+        state[address] = workspace_key(ws)
+        save_state(state)
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

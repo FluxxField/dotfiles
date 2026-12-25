@@ -1,0 +1,26 @@
+[Unit]
+Description=Raise NVIDIA GPU power limit above the stock VBIOS default
+Documentation=man:nvidia-smi(1)
+# The stock RTX 2080 Ti budget is 250W and the VBIOS permits up to 313W
+# (power.max_limit). At 250W this card runs GPU-bound at 76C -- power capped
+# with ~7C of thermal margin unused, so the budget is the binding constraint,
+# not cooling. This only widens that budget; it does not touch voltage or
+# clock offsets, so the card's own thermal and voltage protections still apply.
+#
+# Ordered After= the sleep targets AND WantedBy= them: that is the systemd
+# idiom for "run on resume". Without it the limit reverts to 250W after the
+# first suspend, which is silent and easy to misread later as a perf regression.
+After=multi-user.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+# Do not run on a boot where the driver never came up.
+ConditionPathExists=/dev/nvidiactl
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/nvidia-smi --power-limit=280
+# Report the value that actually took effect, so `systemctl status` shows the
+# truth rather than just "the command exited 0".
+ExecStartPost=/usr/bin/nvidia-smi --query-gpu=power.limit,enforced.power.limit --format=csv,noheader
+
+[Install]
+WantedBy=multi-user.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target

@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""Set per-game Steam launch options by editing localconfig.vdf.
+
+Steam has no CLI for launch options, and it rewrites localconfig.vdf from its
+in-memory state when it exits -- so an edit made while Steam is running is
+silently discarded. This refuses to write unless Steam is closed.
+
+Usage:
+    steam-set-launch-options --dry-run     # show what would change
+    steam-set-launch-options               # apply (writes a timestamped .bak)
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+USER = "92831339"
+LOCALCONFIG = os.path.expanduser(
+    f"~/.local/share/Steam/userdata/{USER}/config/localconfig.vdf")
+
+WRAPPER = "mangohud %command%"
+
+# Per-game env prefixes that must survive normalisation.
+#
+# lsfg-vk identifies a game from /proc/self/comm and /proc/self/exe. Under Proton
+# /proc/self/exe is always wine64-preloader, and comm is capped by the kernel at
+# 15 characters -- so "Palworld-Win64-Shipping" can never match the visible
+# "Palworld-Win64-". LSFG_PROCESS overrides the detected name, and the value here
+# must equal the `exe` key in ~/.config/lsfg-vk/conf.toml. Without this dict a
+# later run of this script would strip the prefix and silently disable frame
+# generation, with no error anywhere -- the layer loads either way.
+PREFIXES = {
+    "1623730": "LSFG_PROCESS=Palworld",
+    "3041230": "LSFG_PROCESS=Windrose",
+}
+
+
+# Per-game wrappers that sit between mangohud and %command%. Same reason as
+# PREFIXES: without this, a later run normalises the game back to the bare
+# WRAPPER and silently drops the mod loader.
+#
+# grimdawn-dpyes swaps the game exe for DPYes.exe (DPS meter / utility mod).
+INNER = {
+    "219990": os.path.expanduser("~/.local/bin/grimdawn-dpyes"),
+}
+
+
+def launch_options(appid):
+    """The full launch-options value this script wants for one game."""
+    prefix = PREFIXES.get(appid)
+    inner = INNER.get(appid)
+    value = WRAPPER.replace("%command%", f"{inner} %command%") if inner else WRAPPER
+    return f"{prefix} {value}" if prefix else value
+
+# Real games only. Runtimes, redistributables, Proton and Wallpaper Engine are
+# deliberately excluded -- an FPS overlay on them is meaningless.
+TARGETS = {
+    "218620":  "PAYDAY 2",
+    "219990":  "Grim Dawn",
+    "294100":  "RimWorld",
+    "427520":  "Factorio",
+    "1142710": "Total War: WARHAMMER III",
+    "1151640": "Horizon Zero Dawn",
+    "1623730": "Palworld",
+    "3041230": "Windrose",
+}
+
+KEY_RE = re.compile(r'^\s*"([^"]+)"\s*$')
+LO_RE = re.compile(r'^(\s*)"LaunchOptions"\s+"(.*)"\s*$')
+
+
+def steam_is_running():
+    # Match the process NAME exactly. A -f match on the path also hits
+    # "-steampath=.../ubuntu12_32/steam" in every steamwebhelper argv,
+    # which reports Steam as running long after it has exited.
+    return subprocess.run(["pgrep", "-x", "steam"],
+                          capture_output=True).returncode == 0
+
+
+def merge(existing, appid):
+    """Return the value that adds mangohud without dropping other flags."""
+    existing = existing.strip()
+    want = launch_options(appid)
+    if "mangohud" in existing:
+        # Already wrapped. Normalise to the canonical value: this drops any
+        # inline MANGOHUD_CONFIG so ~/.config/MangoHud/MangoHud.conf stays the
+        # single source of truth, and it restores an LSFG_PROCESS prefix that a
+        # previous version of this script stripped.
+        return want
+    if not existing:
+        return want
+    if "%command%" in existing:
+        return f"{want.replace(' %command%', '')} {existing}"
+    return f"{want} {existing}"
+
+
+def block_end(lines, open_idx):
+    """Index of the `}` matching the `{` at open_idx."""
+    d = 0
+    for j in range(open_idx, len(lines)):
+        d += lines[j].count("{") - lines[j].count("}")
+        if d == 0:
+            return j
+    raise ValueError("unbalanced braces")
+
+
+def find_apps_block(lines):
+    """(open_brace_idx, close_brace_idx) of Valve -> Steam -> apps."""
+    path, pending = [], None
+    for i, line in enumerate(lines):
+        m = KEY_RE.match(line)
+        if m:
+            pending = m.group(1)
+            continue
+        if "{" in line:
+            path.append(pending)
+            if (len(path) >= 3 and path[-1] and path[-1].lower() == "apps"
+                    and path[-2].lower() == "steam" and path[-3].lower() == "valve"):
+                return i, block_end(lines, i)
+        elif "}" in line and path:
+            path.pop()
+    raise SystemExit("could not locate the Valve/Steam/apps block")
+
+
+def main():
+    dry = "--dry-run" in sys.argv
+
+    if not os.path.exists(LOCALCONFIG):
+        sys.exit(f"not found: {LOCALCONFIG}")
+    if steam_is_running() and not dry:
+        sys.exit("Steam is running. Quit Steam fully (File > Exit, not just the "
+                 "window), then re-run -- Steam overwrites this file on exit.")
+
+    lines = open(LOCALCONFIG, encoding="utf-8",
+                 errors="surrogateescape").read().split("\n")
+    a_open, a_close = find_apps_block(lines)
+
+    edits, inserts, changed = {}, [], []
+    seen = set()
+
+    i = a_open + 1
+    while i < a_close:
+        m = KEY_RE.match(lines[i])
+        # An appid key is followed by its own `{`; anything else at this level
+        # is not a game entry.
+        if not m or "{" not in lines[i + 1]:
+            i += 1
+            continue
+        appid, b_open = m.group(1), i + 1
+        b_close = block_end(lines, b_open)
+        if appid in TARGETS and appid not in seen:
+            seen.add(appid)
+            lo_idx = next(
+                (j for j in range(b_open + 1, b_close) if LO_RE.match(lines[j])),
+                None)
+            if lo_idx is not None:
+                ind, old = LO_RE.match(lines[lo_idx]).groups()
+                new = merge(old, appid)
+                if new != old:
+                    edits[lo_idx] = f'{ind}"LaunchOptions"\t\t"{new}"'
+                    changed.append((TARGETS[appid], appid, old, new))
+            else:
+                ind = (re.match(r'^(\s*)', lines[b_open + 1]).group(1)
+                       if b_open + 1 < b_close else "\t\t\t\t\t\t")
+                want = launch_options(appid)
+                inserts.append((b_open + 1, f'{ind}"LaunchOptions"\t\t"{want}"'))
+                changed.append((TARGETS[appid], appid, "", want))
+        i = b_close + 1
+
+    missing = [f"{n} ({a})" for a, n in TARGETS.items() if a not in seen]
+    if missing:
+        print("not present in localconfig (launch it once first): "
+              + ", ".join(missing))
+
+    if not changed:
+        print("nothing to change; all targets already set")
+        return
+
+    for name, appid, old, new in changed:
+        print(f"  {name} ({appid})")
+        print(f"      before: {old or '(unset)'}")
+        print(f"      after : {new}")
+
+    if dry:
+        print("\n(dry run -- nothing written)")
+        return
+
+    for idx, text in edits.items():
+        lines[idx] = text
+    # Reverse order so earlier insertions do not shift later indices.
+    for idx, text in sorted(inserts, reverse=True):
+        lines.insert(idx, text)
+
+    bak = f"{LOCALCONFIG}.bak.{time.strftime('%Y%m%d-%H%M%S')}"
+    shutil.copy2(LOCALCONFIG, bak)
+    open(LOCALCONFIG, "w", encoding="utf-8",
+         errors="surrogateescape").write("\n".join(lines))
+    print(f"\nwrote  {LOCALCONFIG}\nbackup {bak}")
+
+
+if __name__ == "__main__":
+    main()

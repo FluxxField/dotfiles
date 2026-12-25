@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Wrapper for the Jagex Launcher.
+#
+# The launcher's built-in Electron updater cannot replace its own binary,
+# because pacman owns /opt/jagex-launcher (EACCES on unlink). So instead we
+# check the AUR for a newer jagex-launcher before each launch and, if there
+# is one, hand it to paru in a real terminal (sudo needs a TTY here).
+#
+# Fails open by design: any hiccup checking for updates just launches.
+
+set -uo pipefail
+
+PKG=jagex-launcher
+BIN=/usr/bin/jagex-launcher
+NET_TIMEOUT=4
+TERM_EMU=kitty
+
+launch() {
+    # DESKTOPINTEGRATION=false stops the AppImage runtime from rewriting
+    # ~/.local/share/applications/jagex-launcher.desktop and clobbering this wrapper.
+    exec env DESKTOPINTEGRATION=false "$BIN" "$@"
+}
+
+# Self-heal the desktop entry instead of locking it down.
+# The AppImage rewrites ~/.local/share/applications/jagex-launcher.desktop back to
+# itself whenever it starts without DESKTOPINTEGRATION=false, which unhooks this
+# wrapper. Making that file immutable (chattr +i) is NOT the fix: the launcher
+# refreshes the entry during startup and a failed write aborts it with
+# JAGEX_ERROR_P1002. So just rewrite it each run, and let the AppImage win
+# harmlessly if it ever races us.
+DESKTOP="$HOME/.local/share/applications/jagex-launcher.desktop"
+if ! grep -qF "$0" "$DESKTOP" 2>/dev/null; then
+    if [ -w "$DESKTOP" ] || [ ! -e "$DESKTOP" ]; then
+        cat > "$DESKTOP" <<DESKTOPEOF
+[Desktop Entry]
+Name=Jagex Launcher
+Exec=$0 %U
+Terminal=false
+Type=Application
+Icon=jagex-launcher
+StartupWMClass=Jagex Launcher
+MimeType=x-scheme-handler/rshub;
+Comment=RuneScape Hub
+Categories=Game;
+TryExec=$0
+DESKTOPEOF
+        update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
+    else
+        notify-send -a "Jagex Launcher" -u critical "Desktop entry is locked" \
+            "Cannot restore the update wrapper. Run: sudo chattr -i $DESKTOP" 2>/dev/null || true
+    fi
+fi
+
+command -v "$BIN" >/dev/null 2>&1 || launch "$@"
+
+installed=$(pacman -Q "$PKG" 2>/dev/null | awk '{print $2}')
+[[ -n $installed ]] || launch "$@"
+
+remote=$(curl -fsS --max-time "$NET_TIMEOUT" \
+    "https://aur.archlinux.org/rpc/v5/info?arg[]=$PKG" 2>/dev/null |
+    python3 -c 'import sys,json
+try:
+    r = json.load(sys.stdin)["results"]
+    print(r[0]["Version"] if r else "")
+except Exception:
+    print("")' 2>/dev/null)
+
+[[ -n $remote ]] || launch "$@"
+
+if [[ $(vercmp "$installed" "$remote") -lt 0 ]]; then
+    notify-send -a "Jagex Launcher" -i jagex-launcher \
+        "Launcher update available" \
+        "$installed to $remote. Opening a terminal to install." 2>/dev/null
+
+    # paru shows the PKGBUILD diff and prompts for sudo in a real TTY.
+    # snap-pac hooks take a snapshot around the pacman transaction automatically.
+    "$TERM_EMU" --title "Jagex Launcher update" -e paru -S "$PKG" || \
+        notify-send -a "Jagex Launcher" -u critical \
+            "Update skipped" "Launching $installed anyway." 2>/dev/null
+fi
+
+launch "$@"

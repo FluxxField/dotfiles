@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# xdg-desktop-portal-hyprland custom_picker_binary (see ~/.config/hypr/xdph.conf).
+# Runs the stock picker and passes its answer through UNTOUCHED, so a bug in the
+# tracking below can never change what gets shared. hypr-share-track then marks the
+# shared window (red border, notification) and records it for SUPER+SHIFT+M.
+# Streams that exist before the picker opens; the tracker follows only the new one.
+before=$(/home/keenan/.local/bin/hypr-share-track --snapshot 2>/dev/null)
+out=$(/usr/bin/hyprland-share-picker "$@")
+rc=$?
+printf '%s\n' "$out"
+if [ $rc -eq 0 ]; then
+    # Detached, and holding NONE of our fds: xdph waits until every copy of the
+    # pipes it gave the picker is closed, not just stdout. Inheriting one kept
+    # xdph blocked until the tracker's 30s wait expired, so the share started
+    # 30s late and Zoom then dropped it (2026-11-06). Close everything above 2.
+    (
+        for fd in /proc/$BASHPID/fd/*; do
+            fd=${fd##*/}
+            [ "$fd" -gt 2 ] && eval "exec $fd>&-"
+        done
+        exec setsid /home/keenan/.local/bin/hypr-share-track "$out" "$before"
+    ) </dev/null >/dev/null 2>&1 &
+fi
+exit $rc

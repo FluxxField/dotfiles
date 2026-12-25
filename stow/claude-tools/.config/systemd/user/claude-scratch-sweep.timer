@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily sweep of finished Claude Code scratch folders in RAM-backed /tmp
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=30m
+
+[Install]
+WantedBy=timers.target
