@@ -4,7 +4,7 @@ SHELL := /usr/bin/env bash
 HOST := $(shell hostname)
 
 help:
-	@echo "Targets: bootstrap | update | windows | link | unlink | restow | adopt | adopt-dry | adopt-merge | ensure-locale | mise-install | mise-install-globals | ohmyzsh-install | nvim-subtree-pull | nvim-subtree-push | nvim-stable | nvim-nightly | nvim-switch-stable | nvim-switch-nightly | fonts-linux | fonts-windows | startup | doctor"
+	@echo "Targets: bootstrap | update | windows | link | unlink | restow | adopt | adopt-dry | adopt-merge | ensure-locale | mise-install | mise-install-globals | ohmyzsh-install | nvim-subtree-pull | nvim-subtree-push | nvim-stable | nvim-nightly | nvim-switch-stable | nvim-switch-nightly | fonts-linux | fonts-windows | startup | private | save | check-public | doctor"
 
 bootstrap:
 	bash bootstrap.sh
@@ -70,6 +70,15 @@ windows:
 
 update:
 	bash install.sh
+
+private:
+	bash scripts/private.sh
+
+save:
+	@bash scripts/save.sh "$(m)"
+
+check-public:
+	@bash scripts/check-public.sh
 
 doctor:
 	@bash scripts/doctor.sh

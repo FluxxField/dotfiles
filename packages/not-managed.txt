@@ -1,0 +1,64 @@
+# What `make doctor` finds in a home folder and can ignore: app data, logins, and files that CachyOS,
+# Noctalia or the app itself writes. One pattern per line, from the home folder.
+
+# comes with CachyOS, or Noctalia writes the colours into it
+.config/alacritty
+.config/autostart
+.config/btop
+.config/cachyos*
+.config/gtk-*
+.config/kdeglobals
+.config/menus
+.config/micro
+.config/qt5ct
+.config/qt6ct
+.config/swash
+.config/xsettingsd
+
+# written by the app or the desktop itself
+.config/arkrc
+.config/dconf
+.config/dolphinrc
+.config/kiorc
+.config/mimeapps.list
+.config/procps
+.config/pulse
+.config/session
+.config/trashrc
+.config/user-dirs.*
+.config/zoomus.conf
+.config/lazygit
+
+# logins and app data
+.config/*-nodejs
+.config/aseprite
+.config/blender
+.config/cef_user_data
+.config/chromium
+.config/dlv
+.config/gh
+.config/go
+.config/google-chrome*
+.config/Jagex Launcher
+.config/matplotlib
+.config/mozilla
+.config/pdfcpu
+.config/Signal
+.config/StoneShard
+.config/stripe
+.config/tailscale
+.config/typesafe
+.config/unity*
+
+# programs somebody else makes, and leftovers
+.config/*.bak*
+.local/bin/*.bak*
+.local/bin/__pycache__
+.local/bin/gh
+.local/bin/mise
+.local/bin/pgpp
+.local/bin/pyproj
+.local/bin/syncthing*
+.local/bin/unity
+.local/bin/wasm-pack*
+.local/bin/zellij*

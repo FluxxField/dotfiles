@@ -44,15 +44,34 @@ Options go after `bash -s --`, for example `| bash -s -- --games`, or straight a
 
 1. Restart. In WSL: `wsl --shutdown` in PowerShell, then open Windows Terminal.
 2. Connect Tailscale (`tailscale up`, as root).
-3. `scripts/copy-private.sh <user>@<other machine>`, then again with `--copy`. This repo is **public**, so keys, the git
-   identity per company (`~/.config/git/local.inc`) and projects that are not on GitHub come straight from the other machine.
-4. `gh auth login`, and `claude`.
+3. `scripts/copy-private.sh <user>@<other machine>`, then again with `--copy`: keys and projects that are on no GitHub
+   come straight from the other machine.
+4. What the step "Private settings" left for you: usually closing Claude Code and running `scripts/private.sh` once more,
+   and `cca login` per account.
 5. In the first new zellij session, press `y` when a plugin asks for permission.
 
 `make doctor` shows what is still missing.
 
-**Not covered:** the Claude accounts and their settings (`~/.claude-shared`), Syncthing's folders, and the disk and boot
-setup. `DOTFILES_SHELL=zsh ./bootstrap.sh` keeps zsh as the login shell.
+**Not covered:** Syncthing's folders, Claude Code conversations (Syncthing moves those), and the disk and boot setup. `DOTFILES_SHELL=zsh ./bootstrap.sh` keeps zsh as the login shell.
+
+## Two halves
+
+| Half | Where | What |
+|---|---|---|
+| public | this repo, `~/.dotfiles` | everything that can be public |
+| private | `~/.dotfiles-private`, its own private repo | the Claude Code setup, cca's accounts, git identities, work layouts, scripts and services |
+
+`bootstrap.sh` gets the private half with `scripts/private.sh`, after asking you to log in to GitHub. Without access to it,
+that step is skipped and the rest works. Logins, keys and conversations are in neither half.
+
+**Keeping it up to date**
+
+* Settings are links, so an edit is already in one of the halves. It only has to be saved.
+* `make save m="what changed"` saves both. It shows the public changes and asks first.
+* The private half also saves itself once a day, on the desktop.
+* Every push of this repo is checked for keys and private names (`.githooks/pre-push`, `scripts/check-public.sh`).
+* `make doctor` lists what is not saved yet, and settings that are in neither half. App data it should ignore goes in
+  `packages/not-managed.txt`.
 
 ## Adding something
 
@@ -65,9 +84,9 @@ setup. `DOTFILES_SHELL=zsh ./bootstrap.sh` keeps zsh as the login shell.
 | a settings file | `stow/<name>/` with the same path as in your home folder, then `./stow-all.sh` |
 | settings or scripts for one machine | `stow/hosts/<its name>/` |
 | services for one machine's hardware | `system/<its name>/` (`bin/` and `units/`) |
-| private settings | `~/.zshenv.local` or `~/.config/git/local.inc`, which stay out of the repo |
+| private settings | `~/.dotfiles-private/stow/<name>/`, then `scripts/private.sh` |
 
-Nothing private goes in here: no keys, client names or server addresses.
+Nothing private goes in here: no keys, client names or server addresses. They go in the private half, keys in neither.
 
 ## What it sets up
 
@@ -126,7 +145,10 @@ zellij-altkeys/       source of the zellij plugin in stow/zellij/.config/zellij/
 | `scripts/install-fonts.sh`, `win/install-fonts.ps1` | the fonts in `fonts/manifest.json` |
 | `scripts/setup-hardware.sh` | what `system/<this machine>/` holds: fan speeds and graphics card power on the desktop |
 | `scripts/setup-services.sh` | firewall (ssh only over Tailscale), Docker, Bluetooth, Tailscale, Syncthing |
-| `scripts/copy-private.sh` | keys and private settings from another machine; never overwrites |
+| `scripts/private.sh` | the private half: gets it, links it, sets up cca and Claude Code |
+| `scripts/save.sh "what changed"` | saves both halves to GitHub |
+| `scripts/check-public.sh` | stops a push with a key or a private name in it |
+| `scripts/copy-private.sh` | keys and projects from another machine; never overwrites |
 | `scripts/doctor.sh` | what is missing on this machine |
 | `scripts/nvim-manager.sh use stable` (or `nightly`) | Neovim from GitHub, for Ubuntu |
 | `nvim -l tests/live_rename.lua` | test renaming while you type (`lua/live_rename.lua`) and the refactoring keys (`lua/refactor.lua`) with the real language servers |

@@ -110,6 +110,11 @@ login_shell() {
   sudo chsh -s "$path" "$me"
 }
 
+private_settings() {
+  git config core.hooksPath .githooks # checks every push of this public repo for private names
+  if [[ "$LINK" == replace ]]; then bash scripts/private.sh --replace; else bash scripts/private.sh; fi
+}
+
 claude_code() { has claude || curl -fsSL https://claude.ai/install.sh | bash; }
 
 # Installs the plugins at the versions in lazy-lock.json. The first start only knows part of the
@@ -175,6 +180,7 @@ fi
 
 step "Neovim plugins" neovim_plugins
 step "Claude Code" claude_code
+step "Private settings, cca and the Claude setup" private_settings
 step "Shell history" atuin_history
 
 if [[ "$PKG" == pacman && "$WSL" == 0 ]]; then
@@ -196,8 +202,8 @@ cat <<'E2'
 Left for you, because they need a login or a choice:
   1. Restart, so the login shell, groups and services take effect.
   2. sudo tailscale up
-  3. scripts/copy-private.sh <user>@<other machine>     (keys, git identities, own projects)
-  4. gh auth login, and claude
+  3. scripts/copy-private.sh <user>@<other machine>     (keys, own projects)
+  4. What the step "Private settings" left for you, if anything.
   5. In the first new zellij session, press y when a plugin asks for permission.
 E2
 ((${#failed[@]} == 0))

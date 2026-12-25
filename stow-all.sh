@@ -12,10 +12,16 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-cd "$ROOT"
-source scripts/detect-os.sh
-
+source "$ROOT/scripts/detect-os.sh"
 WHOLE=(.config/nvim .config/zellij .config/yazi)
+
+# The private half (~/.dotfiles-private) links its own stow/ with this script, file by file:
+# its files can go inside the folders above.
+if [[ -n "${DOTFILES_STOW_ROOT:-}" ]]; then
+  ROOT="$(cd "$DOTFILES_STOW_ROOT" && pwd -P)"
+  WHOLE=()
+fi
+cd "$ROOT"
 
 MODE=keep DRY=0 PKGS=()
 for arg in "$@"; do

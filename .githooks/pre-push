@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Every push from this repo is checked first. bootstrap.sh turns this on (core.hooksPath).
+exec bash "$(git rev-parse --show-toplevel)/scripts/check-public.sh"
