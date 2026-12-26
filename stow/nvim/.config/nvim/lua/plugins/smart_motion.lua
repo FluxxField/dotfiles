@@ -6,7 +6,7 @@ return {
   "FluxxField/smart-motion.nvim",
   event = { "VeryLazy" },
   dir = vim.uv.fs_stat(own) and own or nil,
-  ---@module 'smart-motion.nvim'
+  ---@module 'smart-motion'
   ---@type SmartMotionConfig
   opts = {
     use_background_highlights = false,

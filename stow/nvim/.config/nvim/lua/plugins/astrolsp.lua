@@ -67,9 +67,6 @@ return {
     },
     ---@diagnostic disable: missing-fields
     config = {
-      lua_ls = {
-        settings = { Lua = { diagnostics = { enable = false } } },
-      },
       tailwindcss = {
         -- It asks Neovim to watch all folders of the project, worktrees and node_modules included. In a large
         -- project that froze Neovim for seconds, so say yes and do not watch. (Saying no up front makes it watch
