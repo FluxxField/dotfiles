@@ -21,6 +21,10 @@ fi
 has fish || problem "fish is missing"
 [[ "$(getent passwd "$(id -un)" | cut -d: -f7)" == */fish ]] || problem "the login shell is not fish yet: ./bootstrap.sh changes it"
 
+[[ -d "$HOME/.local/lib/claude-ts-lsp/server/node_modules/typescript-language-server" ]] && has gopls &&
+  rust-analyzer --version >/dev/null 2>&1 ||
+  problem "a language server for Claude Code is missing: scripts/install-language-servers.sh"
+
 echo "Settings"
 while IFS= read -r line; do
   case "$line" in
@@ -58,6 +62,14 @@ if [[ -d "$private/.git" ]]; then
   fi
   [[ -L "$HOME/.claude" ]] || problem "Claude Code is not set up with its accounts: close it, then scripts/private.sh"
   has cca || problem "cca is missing: scripts/private.sh"
+  # On in the shared settings, but never installed here.
+  while IFS= read -r plugin; do
+    [[ -z "$plugin" ]] || problem "Claude Code plugin $plugin is not installed: scripts/private.sh"
+  done < <(
+    jq -r --argjson have "$(cat "$HOME/.claude-shared/plugins/installed_plugins.json" 2>/dev/null || echo '{}')" '.enabledPlugins | to_entries[]
+      | select(.value) | .key | select([$have.plugins[.][]? | select(.scope == "user")] == [])' \
+      "$HOME/.claude-shared/settings.json"
+  )
 else
   problem "the private half is not here: scripts/private.sh"
 fi

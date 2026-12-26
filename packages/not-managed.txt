@@ -55,6 +55,7 @@
 .local/bin/*.bak*
 .local/bin/__pycache__
 .local/bin/gh
+.local/bin/gopls
 .local/bin/mise
 .local/bin/pgpp
 .local/bin/pyproj

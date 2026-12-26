@@ -179,6 +179,7 @@ if [[ "$WSL" == 1 ]]; then
 fi
 
 step "Neovim plugins" neovim_plugins
+step "Language servers for Claude Code" bash scripts/install-language-servers.sh
 step "Claude Code" claude_code
 step "Private settings, cca and the Claude setup" private_settings
 step "Shell history" atuin_history
