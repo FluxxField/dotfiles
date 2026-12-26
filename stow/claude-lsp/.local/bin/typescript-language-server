@@ -1,0 +1,6 @@
+#!/bin/sh
+# Launcher for Claude Code's typescript-lsp plugin (Neovim uses vtsls, not this).
+# The real server is in ~/.local/lib/claude-ts-lsp/server: scripts/install-language-servers.sh
+NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require=$HOME/.local/lib/claude-ts-lsp/no-watch.cjs"
+export NODE_OPTIONS
+exec node "$HOME/.local/lib/claude-ts-lsp/launch.mjs" "$@"

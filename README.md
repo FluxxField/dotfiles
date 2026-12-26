@@ -95,6 +95,7 @@ Nothing private goes in here: no keys, client names or server addresses. They go
 | `hypr`, `noctalia` | Hyprland | window manager, key bindings, bar, the `hypr-*` helper scripts |
 | `kitty`, `fish` | where installed | terminal and shell |
 | `claude-tools` | CachyOS | daily clean-up of old Claude Code scratch folders, which are in memory there |
+| `claude-lsp` | everywhere | starts the TypeScript server for Claude Code so that it finds every reference |
 | `nvim`, `zellij`, `lazygit`, `yazi`, `atuin`, `git` (with delta) | everywhere | editor and terminal tools |
 | `mise` | everywhere | go, node, rust, npm tools |
 | `mise-tools`, `zsh` | not on CachyOS | newer command-line tools for Ubuntu, and zsh settings |
@@ -142,10 +143,11 @@ zellij-altkeys/       source of the zellij plugin in stow/zellij/.config/zellij/
 | `scripts/install-pacman.sh [--dry-run] <lists>` | full upgrade, then the lists; unknown names are reported and skipped |
 | `scripts/install-apt.sh` | `packages/apt.txt`, and `bat` / `fd` under their normal names |
 | `scripts/install-mise.sh`, `install-mise-globals.sh` | mise, and what its files list |
+| `scripts/install-language-servers.sh` | the TypeScript, Go and Rust servers Claude Code looks code up with |
 | `scripts/install-fonts.sh`, `win/install-fonts.ps1` | the fonts in `fonts/manifest.json` |
 | `scripts/setup-hardware.sh` | what `system/<this machine>/` holds: fan speeds and graphics card power on the desktop |
 | `scripts/setup-services.sh` | firewall (ssh only over Tailscale), Docker, Bluetooth, Tailscale, Syncthing |
-| `scripts/private.sh` | the private half: gets it, links it, sets up cca and Claude Code |
+| `scripts/private.sh` | the private half: gets it, links it, sets up cca, Claude Code and its plugins |
 | `scripts/save.sh "what changed"` | saves both halves to GitHub |
 | `scripts/check-public.sh` | stops a push with a key or a private name in it |
 | `scripts/copy-private.sh` | keys and projects from another machine; never overwrites |
