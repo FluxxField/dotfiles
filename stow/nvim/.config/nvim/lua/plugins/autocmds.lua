@@ -48,6 +48,15 @@ return {
         },
       },
 
+      commit_message = {
+        {
+          event = "FileType",
+          pattern = "gitcommit",
+          desc = "Show what the project's own check says while you write a commit message",
+          callback = function(args) require("commit_message").attach(args.buf) end,
+        },
+      },
+
       zellij_on_leave = {
         {
           event = "VimLeave",

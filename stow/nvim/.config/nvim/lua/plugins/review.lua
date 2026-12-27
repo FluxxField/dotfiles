@@ -8,11 +8,12 @@
 -- While it is on, `<Leader>gs` stages nothing and `<Leader>gr` goes back to before the branch.
 
 --- The branch this one was started from: of the usual ones, the one with the fewest commits in between.
+---@param root string
 ---@return string?
-local function base_branch()
+local function base_branch(root)
   local best, fewest
   for _, name in ipairs { "origin/dev", "origin/develop", "origin/main", "origin/master", "main", "master" } do
-    local result = vim.system({ "git", "rev-list", "--count", name .. "..HEAD" }, { text = true }):wait()
+    local result = vim.system({ "git", "rev-list", "--count", name .. "..HEAD" }, { cwd = root, text = true }):wait()
     local count = result.code == 0 and tonumber(result.stdout)
     if count and (not fewest or count < fewest) then
       best, fewest = name, count
@@ -21,20 +22,22 @@ local function base_branch()
   return best
 end
 
-local function review_branch()
-  local base = base_branch()
+---@param root string
+local function review_branch(root)
+  local base = base_branch(root)
   if not base then
     vim.notify("Found no dev or main branch to compare with", vim.log.levels.WARN)
     return
   end
   vim.notify("Comparing with " .. base)
   -- The three dots leave out what others added to that branch later. Uncommitted changes are included.
-  vim.cmd.CodeDiff(base .. "...")
+  vim.cmd.CodeDiff { "-C", vim.fn.fnameescape(root), base .. "..." }
 end
 
 local marking_branch = false
 
-local function toggle_branch_marks()
+---@param root string
+local function toggle_branch_marks(root)
   local gitsigns = require "gitsigns"
   if marking_branch then
     marking_branch = false
@@ -42,8 +45,8 @@ local function toggle_branch_marks()
     vim.notify "Marking uncommitted changes"
     return
   end
-  local base = base_branch()
-  local start = base and vim.system({ "git", "merge-base", base, "HEAD" }, { text = true }):wait()
+  local base = base_branch(root)
+  local start = base and vim.system({ "git", "merge-base", base, "HEAD" }, { cwd = root, text = true }):wait()
   if not start or start.code ~= 0 then
     vim.notify("Found no dev or main branch to compare with", vim.log.levels.WARN)
     return
@@ -51,6 +54,12 @@ local function toggle_branch_marks()
   marking_branch = true
   gitsigns.change_base(vim.trim(start.stdout), true)
   vim.notify("Marking everything since " .. base .. ". Turn this off before you stage or reset a change.")
+end
+
+--- Do it in the project of the file you are in (lua/project.lua).
+---@param fn fun(root: string)
+local function in_project(fn)
+  return function() require("project").pick(fn) end
 end
 
 --- Neovim saves the open files when it closes. The view is not a file, so it has to be gone by then.
@@ -90,9 +99,12 @@ return {
       opts = {
         mappings = {
           n = {
-            ["<Leader>gv"] = { review_branch, desc = "View everything this branch changed" },
-            ["<Leader>gm"] = { toggle_branch_marks, desc = "Mark the whole branch (on/off)" },
-            ["<Leader>gV"] = { "<Cmd>CodeDiff<CR>", desc = "View uncommitted changes" },
+            ["<Leader>gv"] = { in_project(review_branch), desc = "View everything this branch changed" },
+            ["<Leader>gm"] = { in_project(toggle_branch_marks), desc = "Mark the whole branch (on/off)" },
+            ["<Leader>gV"] = {
+              in_project(function(root) vim.cmd.CodeDiff { "-C", vim.fn.fnameescape(root) } end),
+              desc = "View uncommitted changes",
+            },
             ["<Leader>gH"] = { "<Cmd>CodeDiff history %<CR>", desc = "View the history of this file" },
           },
         },

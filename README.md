@@ -154,6 +154,7 @@ zellij-altkeys/       source of the zellij plugin in stow/zellij/.config/zellij/
 | `scripts/doctor.sh` | what is missing on this machine |
 | `scripts/nvim-manager.sh use stable` (or `nightly`) | Neovim from GitHub, for Ubuntu |
 | `nvim -l tests/live_rename.lua` | test renaming while you type (`lua/live_rename.lua`) and the refactoring keys (`lua/refactor.lua`) with the real language servers |
+| `nvim -l tests/worktrees.lua` | test the worktree list (`lua/worktrees.lua`, `lua/worktree_list.lua`), the project question (`lua/project.lua`) and the commit message check (`lua/commit_message.lua`) on throwaway repositories |
 | `scripts/nvim-subtree.sh` | keep the Neovim config in its own repo as well |
 | `scripts/adopt-existing.sh`, `merge-from-backup.sh` | take a machine's files into this repo |
 | `scripts/startup.sh` | update counts and fastfetch when zsh starts (`DOTFILES_STARTUP_*` in `env.sh`) |

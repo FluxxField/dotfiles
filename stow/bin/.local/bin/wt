@@ -1,0 +1,11 @@
+#!/bin/sh
+# wt            the worktrees of this project as a list in Neovim: Enter opens one, a new line makes one
+# wt fix/bug    open the worktree of that branch, and make it when there is none
+case "${1-}" in
+  -h | --help) sed -n '2,3s/^# //p' "$0"; exit 0 ;;
+  *[!A-Za-z0-9._/#@+-]*) echo "wt: not a name for a branch: $1" >&2; exit 2 ;;
+esac
+# In a folder full of projects Neovim asks which one
+git rev-parse --git-dir >/dev/null 2>&1 || ls -d ./*/.git >/dev/null 2>&1 ||
+  { echo "wt: there is no git project here" >&2; exit 1; }
+exec nvim --cmd "let g:worktree_open = '${1-}'"

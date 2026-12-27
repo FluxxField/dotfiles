@@ -37,7 +37,8 @@ return {
     -- `nvim one-file.ts` must not replace the list of a whole project with that one file.
     opts.sessions.autosave.cwd = start ~= "other"
 
-    if start == "other" then return end
+    -- `wt` shows the worktrees first (worktrees.lua)
+    if start == "other" or vim.g.worktree_open then return end
     opts.autocmds.reopen_session = {
       {
         event = "VimEnter",
