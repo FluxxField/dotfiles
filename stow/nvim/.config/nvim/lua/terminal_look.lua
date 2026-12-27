@@ -275,6 +275,8 @@ function M.apply(to, accounts, users)
 end
 
 function M.setup()
+  -- A Neovim with its own state folder is a test: its theme is not the one you chose
+  if state ~= vim.fs.normalize "~/.local/state/nvim" then return end
   local group = vim.api.nvim_create_augroup("terminal_look", { clear = true })
   vim.api.nvim_create_autocmd("ColorSchemePre", {
     group = group,
