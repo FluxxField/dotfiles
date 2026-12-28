@@ -81,6 +81,7 @@ that step is skipped and the rest works. Logins, keys and conversations are in n
 | a program on Ubuntu | `packages/apt.txt`, or `stow/mise-tools/.config/mise/conf.d/cli-tools.toml` when apt's is old |
 | a program on Windows | `packages/winget.txt` |
 | a language or npm tool | `stow/mise/.config/mise/config.toml` |
+| a version for one project | `mise.toml` in that project, with an exact number. Other folders keep the versions above |
 | a settings file | `stow/<name>/` with the same path as in your home folder, then `./stow-all.sh` |
 | settings or scripts for one machine | `stow/hosts/<its name>/` |
 | services for one machine's hardware | `system/<its name>/` (`bin/` and `units/`) |
