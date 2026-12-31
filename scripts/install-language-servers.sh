@@ -35,10 +35,11 @@ else
 fi
 
 # rustup always has a rust-analyzer command; it only works with the component.
-if rust-analyzer --version >/dev/null 2>&1; then
+# rust-src is the standard library's source: without it Neovim and Claude Code know no types from it.
+if has rustup; then
+  rustup component add rust-analyzer rust-src >/dev/null 2>&1 && echo "Rust: in place" || fail "Rust: rustup component add rust-analyzer rust-src failed"
+elif rust-analyzer --version >/dev/null 2>&1; then
   echo "Rust: already there"
-elif has rustup; then
-  rustup component add rust-analyzer >/dev/null 2>&1 && echo "Rust: installed" || fail "Rust: rustup component add rust-analyzer failed"
 else
   fail "Rust: rustup is missing (scripts/install-mise-globals.sh)"
 fi
